@@ -31,3 +31,11 @@ the visitor's orders stay in their browser (see the `TODO backend` lines in `app
 `#/palm`: every 1,000 IQD spent = one water drop (plus 5 drops daily, 30 welcome). Watering 5 drops grows
 the date palm 5%; at 100% the dates are ripe and harvesting gives a 5,000 IQD coupon (orders of 25,000+),
 applied automatically in the cart. Numbers are in `PALM` at the top of `app.js`.
+
+## Sign-in (Google + WhatsApp code)
+`#/login`, also required before checkout. Both run in demo mode until these are set at the top of `app.js`:
+- `AUTH.googleClientId`: a Google OAuth **web** client ID (Google Cloud Console → Credentials), with
+  `https://xferidx.github.io` as an authorised JavaScript origin. Then the real Google button appears.
+- `AUTH.otpApi`: a small server with `POST /send {phone}` and `POST /verify {phone, code}` that sends the code
+  through the WhatsApp Business Cloud API (an "authentication" template). The WhatsApp key must stay on that
+  server, never in this page. Until then the code is shown in the page as a demo message.

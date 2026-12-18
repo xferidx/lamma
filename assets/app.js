@@ -12,8 +12,12 @@ const MIN = 60e3, HOUR = 60 * MIN, DAY = 24 * HOUR, PERIOD = 3 * DAY;
 
 /* ---------------- state ---------------- */
 const KEY = 'lamma.v2';
-const S = Object.assign({ lang: 'ar', cart: [], orders: [], profile: {}, palm: null }, safeJSON(localStorage.getItem(KEY)));
+const S = Object.assign({ lang: 'ar', cart: [], orders: [], profile: {}, palm: null, user: null }, safeJSON(localStorage.getItem(KEY)));
 /* Lamma palm (rewards): purchases earn water drops; watering grows the palm; ripe dates = a discount coupon. */
+/* Sign-in. Paste a Google OAuth web client ID here to switch Google sign-in from demo to real
+   (Google Cloud Console → APIs & Services → Credentials; authorised JavaScript origin: https://xferidx.github.io).
+   WhatsApp codes need a server (WhatsApp Business Cloud API); until AUTH.otpApi is set, codes are shown in the page. */
+const AUTH = { googleClientId: '', otpApi: '' };
 const PALM = { perIQD: 1000, need: 100, sip: 5, daily: 5, welcome: 30, coupon: 5000, min: 25000 };
 S.palm = Object.assign({ drops: PALM.welcome, grown: 0, harvests: 0, daily: '', coupons: [] }, S.palm || {});
 function safeJSON(t) { try { return JSON.parse(t) || {}; } catch (_) { return {}; } }
@@ -45,6 +49,15 @@ const T = {
     estimate: 'سعر تقديري — يتحدد عند انتهاء العرض', sub: 'المجموع', delivery: 'التوصيل', free: 'مجاني', total: 'الإجمالي', saved: 'وفّرت مقارنة بالمفرد',
     checkout: 'إتمام الطلب', name: 'الاسم', phone: 'رقم الهاتف', gov: 'المحافظة', addr: 'العنوان بالتفصيل', note: 'ملاحظة (اختياري)',
     place: 'تأكيد الطلب — الدفع عند الاستلام', phoneBad: 'اكتب رقم هاتف عراقي صحيح (07xxxxxxxxx)', fill: 'أكمل الاسم والعنوان',
+    loginT: 'سجّل دخولك', loginP: 'حتى تتابع حجوزاتك وطلباتك ونقاط نخلتك من أي جهاز.', loginNeed: 'سجّل دخولك حتى تكمل الطلب',
+    google: 'المتابعة باستخدام Google', or: 'أو برقم الهاتف', phoneLbl: 'رقم الهاتف (واتساب)', sendWa: 'أرسل الرمز عبر واتساب',
+    codeSent: p => `أرسلنا رمزاً من 6 أرقام إلى واتساب على الرقم ${p}`, codeLbl: 'رمز التحقق', verify: 'تأكيد الرمز', changeNum: 'تغيير الرقم',
+    resendIn: s => `إعادة الإرسال بعد ${s} ثانية`, resend: 'أعد إرسال الرمز', badCode: 'الرمز غير صحيح', tooMany: 'محاولات كثيرة — اطلب رمزاً جديداً',
+    sendLimit: 'وصلت الحد الأعلى للإرسال، حاول بعد قليل', welcome: n => `أهلاً ${n} 👋`, logout: 'تسجيل الخروج', loginBtn: 'تسجيل الدخول',
+    via: m => m === 'google' ? 'عبر Google' : 'عبر واتساب', guest: 'زائر',
+    waDemo: 'رسالة تجريبية — في النسخة الحقيقية تصلك على واتساب', waText: c => `رمز التحقق الخاص بك في لمّة هو ${c}. لا تشارك هذا الرمز مع أي أحد.`,
+    gDemoT: 'Google (نسخة تجريبية)', gDemoP: 'في النسخة الحقيقية تفتح نافذة حسابات Google. هنا اكتب اسمك وبريدك للتجربة.', email: 'البريد الإلكتروني', cont: 'متابعة',
+    terms: 'بتسجيل دخولك توافق على شروط الاستخدام وسياسة الخصوصية.',
     palmT: 'نخلة لمّة', palmP: 'كل 1,000 د.ع تشتري بيها = قطرة مي. اسقِ نخلتك، ولما يستوي التمر تحصد كوبون خصم.',
     drops: n => `${n} قطرة`, water: n => `اسقِ (${n} قطرات)`, harvest: 'احصد التمر 🌴', grownP: p => `نمو النخلة ${p}%`,
     toHarvest: n => `باقي ${n} قطرة وتحصد كوبون ${fmt(PALM.coupon)} د.ع`, ripe: 'التمر استوى! احصده واربح كوبون خصم',
@@ -91,6 +104,15 @@ const T = {
     estimate: 'Estimated — final when the offer closes', sub: 'Subtotal', delivery: 'Delivery', free: 'Free', total: 'Total', saved: 'You save vs retail',
     checkout: 'Checkout', name: 'Name', phone: 'Phone number', gov: 'Province', addr: 'Full address', note: 'Note (optional)',
     place: 'Place order — cash on delivery', phoneBad: 'Enter a valid Iraqi phone number (07xxxxxxxxx)', fill: 'Please fill in name and address',
+    loginT: 'Sign in', loginP: 'Follow your bookings, orders and palm points from any device.', loginNeed: 'Sign in to complete your order',
+    google: 'Continue with Google', or: 'or with your phone', phoneLbl: 'Phone number (WhatsApp)', sendWa: 'Send code on WhatsApp',
+    codeSent: p => `We sent a 6-digit code to WhatsApp on ${p}`, codeLbl: 'Verification code', verify: 'Verify code', changeNum: 'Change number',
+    resendIn: s => `Resend in ${s} s`, resend: 'Resend code', badCode: 'Wrong code', tooMany: 'Too many tries — request a new code',
+    sendLimit: 'Send limit reached, try again later', welcome: n => `Welcome ${n} 👋`, logout: 'Sign out', loginBtn: 'Sign in',
+    via: m => m === 'google' ? 'with Google' : 'with WhatsApp', guest: 'Guest',
+    waDemo: 'Demo message — in the real app it arrives on WhatsApp', waText: c => `Your Lamma verification code is ${c}. Do not share this code with anyone.`,
+    gDemoT: 'Google (demo)', gDemoP: 'In the real app the Google account window opens. For the demo, type a name and email.', email: 'Email', cont: 'Continue',
+    terms: 'By signing in you agree to the terms of use and privacy policy.',
     palmT: 'Lamma palm', palmP: 'Every 1,000 IQD you spend = one water drop. Water your palm; when the dates ripen, harvest a discount coupon.',
     drops: n => `${n} drops`, water: n => `Water (${n} drops)`, harvest: 'Harvest dates 🌴', grownP: p => `Palm growth ${p}%`,
     toHarvest: n => `${n} more drops to harvest a ${fmt(PALM.coupon)} IQD coupon`, ripe: 'The dates are ripe! Harvest them to win a coupon',
@@ -359,7 +381,8 @@ function cart() {
 function checkout() {
   catTabs('');
   if (!S.cart.length) return cart();
-  const p = S.profile;
+  if (!S.user) { loginNext = '#/checkout'; return login(true); }
+  const p = { ...S.profile, name: S.profile.name || S.user.name || '', phone: S.profile.phone || (S.user.phone ? '0' + S.user.phone.slice(4) : '') };
   return `<form class="box" id="coForm"><div class="h"><h2>${t('checkout')}</h2></div>
     <label for="f-name">${t('name')}</label><input class="in" id="f-name" name="name" required value="${esc(p.name || '')}">
     <label for="f-phone">${t('phone')}</label><input class="in num" id="f-phone" name="phone" type="tel" inputmode="tel" required placeholder="07xx xxx xxxx" value="${esc(p.phone || '')}" style="text-align:start">
@@ -394,7 +417,11 @@ function cats(sel = 'grocery') {
 function me() {
   catTabs('');
   const orders = [...S.orders].reverse();
-  return `<section class="box"><div class="h"><h2>${t('meT')}${S.profile.name ? ' — ' + esc(S.profile.name) : ''}</h2>
+  const u = S.user;
+  return `<section class="box"><div class="usr">${u && u.picture ? `<img src="${esc(u.picture)}" alt="" referrerpolicy="no-referrer">` : `<span>${u ? (u.method === 'phone' && !u.named ? '📱' : esc(u.name[0])) : '👤'}</span>`}
+      <div class="grow"><b${u && !u.named && u.method === 'phone' ? ' class="num"' : ''}>${esc(u ? u.name : t('guest'))}</b><small>${u ? (u.email ? esc(u.email) : `<span class="num">${esc(prettyPhone(u.phone))}</span>`) + ' · ' + t('via', u.method) : ''}</small></div>
+      ${u ? `<button class="btn ghost sm" data-logout>${t('logout')}</button>` : `<a class="btn sm" href="#/login">${t('loginBtn')}</a>`}</div>
+    <div class="h" style="margin-top:12px"><h2>${t('meT')}</h2>
       <button class="btn ghost sm" data-lang>${t('lang')}: ${S.lang === 'ar' ? 'English' : 'العربية'}</button></div>
     <div class="quick"><a href="#/res"><span>📋</span>${t('navRes')}</a><a href="#/cart"><span>🛒</span>${t('navCart')}</a>
       <a href="#/palm"><span>🌴</span>${t('qPalm')}</a><a href="#/about"><span>ℹ️</span>${t('about')}</a><a href="#/merchant"><span>🏪</span>${t('merchant')}</a></div></section>
@@ -424,6 +451,96 @@ function merchant() {
 }
 
 const notFound = () => `<div class="box empty"><div>🤷</div><a class="btn" href="#/">${t('navHome')}</a></div>`;
+
+/* ---------------- sign-in: Google + WhatsApp code ---------------- */
+let loginNext = '#/me';
+const L = { step: 'phone', phone: '', code: '', sentAt: 0, tries: 0, sends: 0 };
+const GLOGO = '<svg viewBox="0 0 48 48" width="20" height="20" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>';
+const prettyPhone = p => p.replace(/^\+964(\d{3})(\d{3})(\d{4})$/, '+964 $1 $2 $3');
+function normPhone(v) {
+  const d = String(v).replace(/[^\d]/g, '').replace(/^00/, '').replace(/^964/, '').replace(/^0/, '');
+  return /^7\d{9}$/.test(d) ? '+964' + d : null;
+}
+function login(fromCheckout) {
+  catTabs('');
+  const wait = Math.max(0, 60 - Math.floor((Date.now() - L.sentAt) / 1000));
+  const phoneStep = `<form id="phoneForm"><label for="l-phone">${t('phoneLbl')}</label>
+      <div class="phone-in"><span class="num">+964</span><input class="in num" id="l-phone" name="phone" type="tel" inputmode="tel" autocomplete="tel-national" placeholder="7xx xxx xxxx" value="${esc(L.phone ? L.phone.slice(4) : '')}"></div>
+      <button class="btn wide wa" type="submit">💬 ${t('sendWa')}</button></form>`;
+  const codeStep = `<form id="codeForm"><p class="how">${t('codeSent', `<b class="num">${prettyPhone(L.phone)}</b>`)}</p>
+      <label for="l-code">${t('codeLbl')}</label>
+      <input class="in num otp" id="l-code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="••••••">
+      <button class="btn wide" type="submit">${t('verify')}</button>
+      <div class="share" style="margin-top:8px"><button type="button" class="btn ghost sm" data-chnum>${t('changeNum')}</button>
+      <button type="button" class="btn ghost sm" data-resend ${wait ? 'disabled' : ''}><span id="rs">${wait ? t('resendIn', wait) : t('resend')}</span></button></div></form>`;
+  return `<section class="box login">
+    <img src="img/logo.webp" width="72" height="72" alt="" class="login-logo">
+    <h2>${t('loginT')}</h2><p class="how">${fromCheckout ? t('loginNeed') : t('loginP')}</p>
+    ${AUTH.googleClientId ? '<div id="gbtn" class="gbtn-real"></div>' : `<button class="btn wide gbtn" data-google>${GLOGO}<span>${t('google')}</span></button>`}
+    <div class="or"><span>${t('or')}</span></div>
+    ${L.step === 'code' ? codeStep : phoneStep}
+    <p class="how center" style="margin-top:12px">${t('terms')}</p></section>`;
+}
+function signedIn(u) {
+  S.user = u; save();
+  document.querySelectorAll('.wa-msg').forEach(x => x.remove());
+  L.step = 'phone'; L.code = ''; L.tries = 0;
+  toast(t('welcome', u.name));
+  const go = loginNext; loginNext = '#/me';
+  location.hash === go ? route() : (location.hash = go);
+}
+/* Send the code. Real version: POST to AUTH.otpApi, which calls the WhatsApp Business Cloud API with an
+   "authentication" template; the server keeps the code and checks it. Demo: the code is made here. */
+async function sendCode() {
+  if (L.sends >= 5) return toast(t('sendLimit'));
+  L.sends++; L.sentAt = Date.now(); L.tries = 0; L.step = 'code';
+  if (AUTH.otpApi) {
+    try { await fetch(AUTH.otpApi + '/send', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ phone: L.phone }) }); } catch (_) {}
+  } else {
+    L.code = String(Math.floor(100000 + Math.random() * 900000));
+    setTimeout(() => waDemo(L.code), 900);
+  }
+  route();
+}
+async function checkCode(code) {
+  if (AUTH.otpApi) {
+    try { const r = await fetch(AUTH.otpApi + '/verify', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ phone: L.phone, code }) }); return r.ok; } catch (_) { return false; }
+  }
+  return code === L.code;
+}
+function waDemo(code) {
+  const el = document.createElement('div');
+  el.className = 'wa-msg';
+  el.innerHTML = `<div class="wa-h"><b>💬 WhatsApp · لمّة</b><small>${t('waDemo')}</small></div><p>${t('waText', `<b class="num">${code}</b>`)}</p>`;
+  el.onclick = () => { const i = $('#l-code'); if (i) { i.value = code; i.focus(); } el.remove(); };
+  document.body.appendChild(el);
+  setTimeout(() => el.remove(), 12000);
+}
+let gisLoading = false;
+function mountGoogle() {
+  const box = $('#gbtn'); if (!box || !AUTH.googleClientId) return;
+  const draw = () => {
+    google.accounts.id.initialize({ client_id: AUTH.googleClientId, callback: r => {
+      try {
+        const b = r.credential.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+        const j = JSON.parse(decodeURIComponent(escape(atob(b))));
+        // TODO backend: send r.credential to the server and verify it there before trusting it.
+        signedIn({ method: 'google', name: j.name || j.email, email: j.email, picture: j.picture || '', id: j.sub });
+      } catch (_) {}
+    } });
+    google.accounts.id.renderButton(box, { theme: 'outline', size: 'large', text: 'continue_with', shape: 'pill', width: Math.min(box.clientWidth || 320, 400), locale: S.lang });
+  };
+  if (window.google && google.accounts) return draw();
+  if (gisLoading) return;
+  gisLoading = true;
+  const sc = document.createElement('script'); sc.src = 'https://accounts.google.com/gsi/client'; sc.async = true;
+  sc.onload = () => { gisLoading = false; mountGoogle(); }; document.head.appendChild(sc);
+}
+setInterval(() => {
+  const rs = $('#rs'); if (!rs || L.step !== 'code') return;
+  const wait = Math.max(0, 60 - Math.floor((Date.now() - L.sentAt) / 1000));
+  rs.textContent = wait ? t('resendIn', wait) : t('resend'); rs.parentElement.disabled = !!wait;
+}, 1000);
 
 /* ---------------- Lamma palm (rewards) ---------------- */
 const bestCoupon = sub => S.palm.coupons.filter(c => !c.used && sub >= c.min).sort((a, b) => b.amount - a.amount)[0] || null;
@@ -512,9 +629,11 @@ function route() {
     case 'about': html = about(); tab = 'me'; break;
     case 'merchant': html = merchant(); tab = 'me'; break;
     case 'palm': html = palm(); tab = 'me'; break;
+    case 'login': html = S.user ? me() : login(false); tab = 'me'; break;
     default: html = home(); tab = 'home';
   }
   app.innerHTML = html;
+  mountGoogle();
   document.querySelectorAll('#bottomNav a').forEach(x => x.classList.toggle('on', x.dataset.r === tab));
   if (a !== 's') $('#q').value = '';
   const f = c && document.getElementById('o-' + c);
@@ -526,7 +645,7 @@ function route() {
 document.addEventListener('click', e => {
   const sc = e.target.closest('[data-scroll]');
   if (sc) { e.preventDefault(); const go = () => document.getElementById(sc.dataset.scroll)?.scrollIntoView({ behavior: 'smooth' }); cur.a === '' ? go() : (location.hash = '#/', setTimeout(go, 50)); return; }
-  const el = e.target.closest('[data-now],[data-book],[data-sq],[data-addres],[data-close],[data-copy],[data-q],[data-lang],[data-water],[data-daily],[data-harvest]');
+  const el = e.target.closest('[data-now],[data-book],[data-sq],[data-addres],[data-close],[data-copy],[data-q],[data-lang],[data-water],[data-daily],[data-harvest],[data-google],[data-chnum],[data-resend],[data-logout]');
   if (!el) return;
   const ds = el.dataset;
   if ('now' in ds) { addToCart({ type: 'now', kind: cur.a, id: item(cur.a, cur.b).id, qty: 1 }); toast(t('addedNow')); }
@@ -545,6 +664,13 @@ document.addEventListener('click', e => {
     save(); badge(); route();
   }
   else if ('lang' in ds) setLang(S.lang === 'ar' ? 'en' : 'ar');
+  else if ('google' in ds) sheet(`<h3>${GLOGO} ${t('gDemoT')}</h3><p class="how">${t('gDemoP')}</p><form id="gForm">
+      <label for="g-name">${t('name')}</label><input class="in" id="g-name" name="name" required autocomplete="name">
+      <label for="g-email">${t('email')}</label><input class="in" id="g-email" name="email" type="email" required autocomplete="email" style="direction:ltr"><br><br>
+      <button class="btn wide">${t('cont')}</button></form>`);
+  else if ('chnum' in ds) { L.step = 'phone'; route(); }
+  else if ('resend' in ds) sendCode();
+  else if ('logout' in ds) { S.user = null; save(); route(); }
   else if ('water' in ds) water();
   else if ('daily' in ds) { if (S.palm.daily !== today()) { S.palm.daily = today(); S.palm.drops += PALM.daily; save(); route(); toast(t('daily')); } }
   else if ('harvest' in ds) {
@@ -559,11 +685,28 @@ document.addEventListener('change', e => {
 document.addEventListener('submit', e => {
   const f = e.target; e.preventDefault();
   const v = Object.fromEntries(new FormData(f));
+  if (f.id === 'phoneForm') {
+    const ph = normPhone(v.phone); if (!ph) return toast(t('phoneBad'));
+    L.phone = ph; return sendCode();
+  }
+  if (f.id === 'codeForm') {
+    const code = String(v.code).replace(/\D/g, '');
+    if (L.tries >= 5) return toast(t('tooMany'));
+    L.tries++;
+    checkCode(code).then(ok => ok ? signedIn({ method: 'phone', name: S.profile.name || prettyPhone(L.phone), named: !!S.profile.name, phone: L.phone })
+      : (toast(t('badCode')), $('#l-code') && ($('#l-code').value = '')));
+    return;
+  }
+  if (f.id === 'gForm') {
+    if (!v.name.trim() || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v.email)) return toast(t('fill'));
+    closeSheet(); return signedIn({ method: 'google', name: v.name.trim(), email: v.email.trim(), picture: '', demo: true });
+  }
   if (f.id === 'coForm') {
     const phone = v.phone.replace(/[\s-]/g, '').replace(/^\+?964/, '0');
     if (!/^07\d{9}$/.test(phone)) return toast(t('phoneBad'));
     if (!v.name.trim() || !v.addr.trim()) return toast(t('fill'));
     S.profile = { name: v.name.trim(), phone, gov: v.gov, addr: v.addr.trim() };
+    if (S.user && S.user.method === 'phone' && !S.user.named) { S.user.name = S.profile.name; S.user.named = true; }
     const items = S.cart.map(c => ({ ...c, price: linePrice(c).p }));
     const gross = items.reduce((a, c) => a + c.price * c.qty, 0), cp = bestCoupon(gross);
     if (cp) cp.used = Date.now();
