@@ -211,3 +211,20 @@ label{display:block;font-size:14px;font-weight:700;margin:10px 0 4px}
 .rules{margin:12px 18px 0;font-size:13px;color:var(--mute)}.rules li{margin:3px 0}
 .qty input{width:64px;border:0;text-align:center;outline:0;background:none;font-weight:700}
 .demo{text-align:center;font-size:13px;color:var(--mute);margin:18px 0 4px}
+
+/* ---------- Lamma palm ---------- */
+.palmbar{display:flex;justify-content:space-between;align-items:center;background:linear-gradient(90deg,#fff4dc,#ffe3b3);color:#7a4a10;font-weight:700;font-size:14px;border-radius:var(--r);padding:11px 14px;margin-bottom:10px}
+.palm-hero{background:#fff;border-radius:var(--r);overflow:hidden;margin-bottom:10px}
+.palm-art{position:relative;max-width:520px;margin:0 auto}
+.palm-art svg{display:block;width:100%;height:auto}
+.palm-g{transform-origin:160px 262px;transform-box:view-box}
+.palm-art.grow .palm-g{animation:pgrow .6s ease-out}
+@keyframes pgrow{0%{transform:scale(.94)}60%{transform:scale(1.04)}100%{transform:scale(1)}}
+.stage,.dropbal{position:absolute;top:10px;background:rgba(255,255,255,.88);border-radius:999px;padding:4px 12px;font-size:14px;font-weight:800}
+.stage{inset-inline-start:10px;color:#2f7d3a}.dropbal{inset-inline-end:10px;color:#0b6fa4}
+.rain{position:absolute;inset:0;pointer-events:none}
+.rain i{position:absolute;top:8%;font-style:normal;font-size:22px;animation:fall .7s ease-in forwards}
+@keyframes fall{to{transform:translateY(170px);opacity:0}}
+.palm-ctl{padding:12px 14px 16px}
+.meter.big{height:14px;border-radius:7px}.meter.big b{background:linear-gradient(90deg,#7bc96f,#2f8f3e);border-radius:7px}
+.share .btn:disabled{opacity:.55}

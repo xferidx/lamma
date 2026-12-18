@@ -12,7 +12,10 @@ const MIN = 60e3, HOUR = 60 * MIN, DAY = 24 * HOUR, PERIOD = 3 * DAY;
 
 /* ---------------- state ---------------- */
 const KEY = 'lamma.v2';
-const S = Object.assign({ lang: 'ar', cart: [], orders: [], profile: {} }, safeJSON(localStorage.getItem(KEY)));
+const S = Object.assign({ lang: 'ar', cart: [], orders: [], profile: {}, palm: null }, safeJSON(localStorage.getItem(KEY)));
+/* Lamma palm (rewards): purchases earn water drops; watering grows the palm; ripe dates = a discount coupon. */
+const PALM = { perIQD: 1000, need: 100, sip: 5, daily: 5, welcome: 30, coupon: 5000, min: 25000 };
+S.palm = Object.assign({ drops: PALM.welcome, grown: 0, harvests: 0, daily: '', coupons: [] }, S.palm || {});
 function safeJSON(t) { try { return JSON.parse(t) || {}; } catch (_) { return {}; } }
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (_) {} };
 try { localStorage.removeItem('lamma.v1'); } catch (_) {} // old group-buy demo data
@@ -24,7 +27,7 @@ const T = {
     cur: 'د.ع', cod: 'الدفع عند الاستلام', returns: 'إرجاع مضمون', deliver: 'توصيل لكل المحافظات',
     freeDel: 'توصيل مجاني', endsIn: 'ينتهي خلال', firstOrder: 'خصم 10% على أول طلب', firstSub: 'لأول 3 طلبات',
     heroT: 'سعر الجملة… للجميع', heroP: 'التاجر يحدد السعر حسب الكمية المباعة: كلما زادت المبيعات نزل السعر للكل. احجز حصتك، أو اشترِ فوراً.', how: 'كيف تعمل لمّة؟',
-    qDeals: 'عروض الجملة', qEnding: 'تنتهي قريباً', qBasket: 'سلال العائلة', qFresh: 'خضار وفواكه', qSolar: 'طاقة شمسية', qMerchant: 'انضم كتاجر', qRes: 'حجوزاتي', qTrack: 'طلباتي',
+    qDeals: 'عروض الجملة', qEnding: 'تنتهي قريباً', qBasket: 'سلال العائلة', qFresh: 'خضار وفواكه', qSolar: 'طاقة شمسية', qMerchant: 'انضم كتاجر', qRes: 'حجوزاتي', qTrack: 'طلباتي', qPalm: 'نخلة لمّة',
     ending: 'عروض قاربت على الاكتمال', baskets: 'سلال العائلة الأسبوعية والشهرية', popular: 'كل عروض الجملة', demo: 'نسخة تجريبية — المنتجات والأسعار والتجار والحجوزات أمثلة للعرض فقط.',
     sold: 'بيعت', off: 'أرخص من المفرد', dealersN: n => `${n} ${n > 2 ? 'تجار' : 'تاجر'} يتنافسون على السعر`,
     buyNow: 'اشترِ الآن', buyNowSub: 'سعر المفرد · توصيل فوري', reserve: 'احجز بسعر الجملة', reserveFrom: p => `احجز بالجملة · من ${p}`, book: 'احجز',
@@ -42,6 +45,14 @@ const T = {
     estimate: 'سعر تقديري — يتحدد عند انتهاء العرض', sub: 'المجموع', delivery: 'التوصيل', free: 'مجاني', total: 'الإجمالي', saved: 'وفّرت مقارنة بالمفرد',
     checkout: 'إتمام الطلب', name: 'الاسم', phone: 'رقم الهاتف', gov: 'المحافظة', addr: 'العنوان بالتفصيل', note: 'ملاحظة (اختياري)',
     place: 'تأكيد الطلب — الدفع عند الاستلام', phoneBad: 'اكتب رقم هاتف عراقي صحيح (07xxxxxxxxx)', fill: 'أكمل الاسم والعنوان',
+    palmT: 'نخلة لمّة', palmP: 'كل 1,000 د.ع تشتري بيها = قطرة مي. اسقِ نخلتك، ولما يستوي التمر تحصد كوبون خصم.',
+    drops: n => `${n} قطرة`, water: n => `اسقِ (${n} قطرات)`, harvest: 'احصد التمر 🌴', grownP: p => `نمو النخلة ${p}%`,
+    toHarvest: n => `باقي ${n} قطرة وتحصد كوبون ${fmt(PALM.coupon)} د.ع`, ripe: 'التمر استوى! احصده واربح كوبون خصم',
+    noDrops: 'ما عندك مي كافي — اشترِ أو خذ هدية اليوم', daily: 'هدية اليوم: +5 قطرات', dailyDone: 'أخذت هدية اليوم ✓ ارجع باچر',
+    stages: ['فسيلة صغيرة', 'نخلة شابة', 'نخلة كبيرة', 'طلع التمر', 'التمر استوى'],
+    won: 'مبروك! ربحت كوبون خصم', couponTxt: (a, m) => `خصم ${fmt(a)} د.ع على طلب بقيمة ${fmt(m)} د.ع أو أكثر`, myCoupons: 'كوبوناتي', used: 'مستخدم', ready: 'جاهز',
+    earnT: 'كيف تجمع المي؟', earn: ['كل 1,000 د.ع من مشترياتك (فوري أو جملة) = قطرة.', 'هدية يومية: 5 قطرات كل يوم تفتح النخلة.', 'هدية ترحيب: 30 قطرة لأول مرة.'],
+    couponLine: 'كوبون نخلة لمّة', earned: n => `ربحت ${n} قطرة مي لنخلتك 🌴`, palmBar: (p, d) => `🌴 نخلتك ${p}% · عندك ${d} قطرة — اسقِها`,
     close: 'إغلاق', orderOk: 'تم استلام طلبك!', orderOkP: 'المشتريات الفورية تُجهّز الآن. حجوزات الجملة تُجهّز عند انتهاء العرض بالسعر النهائي، وتتابعها من «حجوزاتي».',
     resT: 'حجوزاتي', resEmpty: 'ما عندك حجوزات جملة بعد', resP: 'تابع وصول الكمية الكلية — السعر ينزل كلما زادت الحجوزات.',
     stDone: 'اكتمل ✓', stActive: 'السعر مفعّل', stWait: 'بانتظار الكمية', stFailed: 'لم يكتمل — أُلغي بدون دفع', yourQty: (q, u) => `حجزك: ${q} ${u}`,
@@ -62,7 +73,7 @@ const T = {
     cur: 'IQD', cod: 'Cash on delivery', returns: 'Easy returns', deliver: 'Delivery to all provinces',
     freeDel: 'Free delivery', endsIn: 'Ends in', firstOrder: '10% off your first order', firstSub: 'On first 3 orders',
     heroT: 'Wholesale prices for everyone', heroP: 'Dealers price by total units sold: the more everyone buys, the lower the price for all. Book your share, or buy now.', how: 'How Lamma works',
-    qDeals: 'Wholesale deals', qEnding: 'Ending soon', qBasket: 'Family baskets', qFresh: 'Fruit & veg', qSolar: 'Solar', qMerchant: 'Sell on Lamma', qRes: 'Bookings', qTrack: 'My orders',
+    qDeals: 'Wholesale deals', qEnding: 'Ending soon', qBasket: 'Family baskets', qFresh: 'Fruit & veg', qSolar: 'Solar', qMerchant: 'Sell on Lamma', qRes: 'Bookings', qTrack: 'My orders', qPalm: 'Lamma palm',
     ending: 'Deals close to the next price', baskets: 'Weekly & monthly family baskets', popular: 'All wholesale deals', demo: 'Demo version — products, prices, dealers and bookings are samples.',
     sold: 'sold', off: 'below retail', dealersN: n => `${n} dealers competing on price`,
     buyNow: 'Buy now', buyNowSub: 'Retail price · fast delivery', reserve: 'Book at wholesale price', reserveFrom: p => `Book wholesale · from ${p}`, book: 'Book',
@@ -80,6 +91,14 @@ const T = {
     estimate: 'Estimated — final when the offer closes', sub: 'Subtotal', delivery: 'Delivery', free: 'Free', total: 'Total', saved: 'You save vs retail',
     checkout: 'Checkout', name: 'Name', phone: 'Phone number', gov: 'Province', addr: 'Full address', note: 'Note (optional)',
     place: 'Place order — cash on delivery', phoneBad: 'Enter a valid Iraqi phone number (07xxxxxxxxx)', fill: 'Please fill in name and address',
+    palmT: 'Lamma palm', palmP: 'Every 1,000 IQD you spend = one water drop. Water your palm; when the dates ripen, harvest a discount coupon.',
+    drops: n => `${n} drops`, water: n => `Water (${n} drops)`, harvest: 'Harvest dates 🌴', grownP: p => `Palm growth ${p}%`,
+    toHarvest: n => `${n} more drops to harvest a ${fmt(PALM.coupon)} IQD coupon`, ripe: 'The dates are ripe! Harvest them to win a coupon',
+    noDrops: 'Not enough water — shop, or take today’s gift', daily: 'Today’s gift: +5 drops', dailyDone: 'Gift taken ✓ come back tomorrow',
+    stages: ['Seedling', 'Young palm', 'Tall palm', 'Dates forming', 'Dates ripe'],
+    won: 'Congratulations! You won a coupon', couponTxt: (a, m) => `${fmt(a)} IQD off orders of ${fmt(m)} IQD or more`, myCoupons: 'My coupons', used: 'Used', ready: 'Ready',
+    earnT: 'How to get water', earn: ['Every 1,000 IQD you spend (buy-now or wholesale) = one drop.', 'Daily gift: 5 drops each day you open the palm.', 'Welcome gift: 30 drops the first time.'],
+    couponLine: 'Lamma palm coupon', earned: n => `You earned ${n} water drops for your palm 🌴`, palmBar: (p, d) => `🌴 Your palm ${p}% · ${d} drops to use`,
     close: 'Close', orderOk: 'Order received!', orderOkP: 'Buy-now items are being prepared. Wholesale bookings are prepared when the offer closes, at the final price — follow them in “Bookings”.',
     resT: 'My bookings', resEmpty: 'No wholesale bookings yet', resP: 'Follow the total — the price drops as bookings grow.',
     stDone: 'Complete ✓', stActive: 'Price active', stWait: 'Waiting for quantity', stFailed: 'Not reached — cancelled, nothing to pay', yourQty: (q, u) => `Your booking: ${q} ${u}`,
@@ -232,7 +251,8 @@ function home() {
     <a href="#/c/all"><span>📦</span>${t('qDeals')}</a><a href="#/" data-scroll="ending"><span>⏳</span>${t('qEnding')}</a>
     <a href="#/" data-scroll="baskets"><span>🧺</span>${t('qBasket')}</a><a href="#/c/fresh"><span>🍅</span>${t('qFresh')}</a>
     <a href="#/c/solar"><span>☀️</span>${t('qSolar')}</a><a href="#/merchant"><span>🏪</span>${t('qMerchant')}</a>
-    <a href="#/res"><span>📋</span>${t('qRes')}</a><a href="#/me"><span>🚚</span>${t('qTrack')}</a></section>
+    <a href="#/res"><span>📋</span>${t('qRes')}</a><a href="#/palm"><span>🌴</span>${t('qPalm')}</a></section>
+  <a class="palmbar" href="#/palm">${t('palmBar', S.palm.grown, S.palm.drops)}<b>›</b></a>
   <section class="box" id="ending"><div class="h"><h2>⏳ ${t('ending')}</h2></div>
     <div class="row">${close.map(({ p, o }) => {
       const n = nextTier(o), r = reached(o);
@@ -318,7 +338,7 @@ function bookSheet() {
 function cart() {
   catTabs('');
   if (!S.cart.length) return `<div class="box empty"><div>🛒</div><p>${t('cartEmpty')}</p><br><a class="btn" href="#/">${t('shop')}</a></div>`;
-  let sub = 0, full = 0, anyEst = false;
+  let sub = 0, full = 0, anyEst = false, cp = null;
   const rows = S.cart.map((c, i) => {
     const it = item(c.kind, c.id); if (!it) return '';
     const { p, est, o } = linePrice(c); sub += p * c.qty; full += it.retail * c.qty; anyEst ||= !!est;
@@ -331,7 +351,8 @@ function cart() {
   <section class="box"><div class="tot"><span>${t('sub')}</span><b>${money(sub)}</b></div>
     <div class="tot"><span>${t('delivery')}</span><b style="color:var(--green)">${t('free')}</b></div>
     ${full > sub ? `<div class="tot" style="color:var(--green)"><span>${t('saved')}</span><b>${money(full - sub)}</b></div>` : ''}
-    <div class="tot big"><span>${t('total')}</span><b>${money(sub)}</b></div>${anyEst ? `<p class="how">${t('estimate')}</p>` : ''}<br>
+    ${(cp = bestCoupon(sub)) ? `<div class="tot" style="color:var(--green)"><span>🌴 ${t('couponLine')}</span><b>−${money(cp.amount)}</b></div>` : ''}
+    <div class="tot big"><span>${t('total')}</span><b>${money(sub - (cp ? cp.amount : 0))}</b></div>${anyEst ? `<p class="how">${t('estimate')}</p>` : ''}<br>
     <a class="btn wide" href="#/checkout">${t('checkout')}</a></section>`;
 }
 
@@ -376,7 +397,7 @@ function me() {
   return `<section class="box"><div class="h"><h2>${t('meT')}${S.profile.name ? ' — ' + esc(S.profile.name) : ''}</h2>
       <button class="btn ghost sm" data-lang>${t('lang')}: ${S.lang === 'ar' ? 'English' : 'العربية'}</button></div>
     <div class="quick"><a href="#/res"><span>📋</span>${t('navRes')}</a><a href="#/cart"><span>🛒</span>${t('navCart')}</a>
-      <a href="#/about"><span>ℹ️</span>${t('about')}</a><a href="#/merchant"><span>🏪</span>${t('merchant')}</a></div></section>
+      <a href="#/palm"><span>🌴</span>${t('qPalm')}</a><a href="#/about"><span>ℹ️</span>${t('about')}</a><a href="#/merchant"><span>🏪</span>${t('merchant')}</a></div></section>
   <section class="box"><div class="h"><h2>🚚 ${t('orders')}</h2></div>${orders.length ? `<div class="list">${orders.map(o => `<div><div class="grow">
       <h3>${t('order')} #${o.no} · ${new Date(o.at).toLocaleDateString(S.lang === 'ar' ? 'ar-IQ' : 'en-GB')}</h3>
       <div class="sub"><span class="chip o">${t('status')}</span><span>${o.items.map(i => esc(nm(item(i.kind, i.id) || { ar: '?' })) + ' × ' + i.qty).join('، ')}</span></div></div><span class="price">${money(o.total)}</span></div>`).join('')}</div>`
@@ -404,6 +425,71 @@ function merchant() {
 
 const notFound = () => `<div class="box empty"><div>🤷</div><a class="btn" href="#/">${t('navHome')}</a></div>`;
 
+/* ---------------- Lamma palm (rewards) ---------------- */
+const bestCoupon = sub => S.palm.coupons.filter(c => !c.used && sub >= c.min).sort((a, b) => b.amount - a.amount)[0] || null;
+const stageOf = g => g >= 100 ? 4 : g >= 80 ? 3 : g >= 50 ? 2 : g >= 20 ? 1 : 0;
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; };
+
+/* An original date-palm drawing, sized by growth (0–100). */
+function palmSVG(g) {
+  const st = stageOf(g), cx = 160, base = 262, H = st === 0 ? 0 : 50 + g * 1.12, top = base - H, L = st === 0 ? 34 : 36 + g * 0.48;
+  const frond = (a, len, w) => {
+    const r = a * Math.PI / 180, tx = cx + Math.cos(r) * len, ty = top + Math.sin(r) * len + len * 0.28 * Math.abs(Math.cos(r));
+    const mx = (cx + tx) / 2, my = (top + ty) / 2 - len * 0.18, nx = -Math.sin(r) * w, ny = Math.cos(r) * w;
+    return `<path d="M${cx} ${top} Q${mx + nx} ${my + ny} ${tx} ${ty} Q${mx - nx} ${my - ny} ${cx} ${top}Z"/>`;
+  };
+  let trunk = '', crown = '', dates = '';
+  if (st === 0) {
+    crown = `<g fill="#3f9b4a">${[-120, -90, -60].map(a => frond(a, 40, 9)).join('')}</g>`;
+  } else {
+    trunk = `<path d="M${cx - 13} ${base} Q${cx - 4} ${(base + top) / 2} ${cx - 6} ${top} L${cx + 6} ${top} Q${cx + 4} ${(base + top) / 2} ${cx + 13} ${base}Z" fill="#9a6a3a"/>` +
+      Array.from({ length: Math.floor(H / 14) }, (_, i) => `<path d="M${cx - 11 + i * 0.25} ${base - 8 - i * 14} q11 6 22 0" stroke="#6e4522" stroke-width="2.5" fill="none"/>`).join('');
+    const angles = [-175, -150, -125, -100, -80, -55, -30, -5, 160, 20];
+    crown = `<g fill="#2f8f3e">${angles.map((a, i) => frond(a, L * (i % 2 ? 0.9 : 1), 8 + g / 14)).join('')}</g>` +
+      `<g fill="#4cb25a">${[-140, -90, -40].map(a => frond(a, L * 0.7, 6 + g / 20)).join('')}</g>`;
+    if (st >= 3) {
+      const col = st === 4 ? '#c0711f' : '#b6c94a', col2 = st === 4 ? '#8c4a12' : '#93a83a';
+      dates = [-1, 1, 0].map((s, k) => {
+        const x = cx + s * 20, y = top + 12 + (k === 2 ? 8 : 0);
+        return `<path d="M${cx} ${top + 2} Q${x} ${y - 6} ${x} ${y}" stroke="#d8a040" stroke-width="2" fill="none"/>` +
+          Array.from({ length: 9 }, (_, i) => `<ellipse cx="${x + (i % 3 - 1) * 6}" cy="${y + 5 + Math.floor(i / 3) * 7}" rx="3.6" ry="4.6" fill="${i % 2 ? col : col2}"/>`).join('');
+      }).join('');
+    }
+  }
+  return `<svg viewBox="0 0 320 300" role="img" aria-label="${esc(t('stages')[st])}">
+    <defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffb36b"/><stop offset=".55" stop-color="#ffd9a0"/><stop offset="1" stop-color="#fff1d6"/></linearGradient></defs>
+    <rect width="320" height="300" fill="url(#sky)"/><circle cx="255" cy="70" r="26" fill="#fff4c2"/>
+    <path d="M0 225 Q80 205 160 220 T320 215 V300 H0Z" fill="#e6c78f"/><path d="M0 250 Q160 238 320 252 V300 H0Z" fill="#cfa86b"/>
+    <path d="M0 272 Q120 262 200 274 T320 270 V300 H0Z" fill="#5aa0c8" opacity=".75"/>
+    <ellipse cx="${cx}" cy="${base + 2}" rx="44" ry="9" fill="#8a5a2b"/>
+    <g class="palm-g">${trunk}${crown}${dates}</g></svg>`;
+}
+
+function palm() {
+  catTabs('');
+  const P = S.palm, st = stageOf(P.grown), need = Math.max(0, Math.ceil((PALM.need - P.grown) / PALM.sip) * PALM.sip);
+  const sip = Math.min(PALM.sip, P.drops), gotDaily = P.daily === today();
+  return `<section class="palm-hero"><div class="palm-art" id="palmArt">${palmSVG(P.grown)}<div class="rain" id="rain"></div>
+      <span class="stage">${t('stages')[st]}</span><span class="dropbal">💧 ${t('drops', P.drops)}</span></div>
+    <div class="palm-ctl"><div class="meter big"><b style="width:${P.grown}%"></b></div>
+      <p class="how center">${st === 4 ? `<span class="ok">${t('ripe')}</span>` : `${t('grownP', P.grown)} · ${t('toHarvest', need)}`}</p>
+      <div class="share">${st === 4 ? `<button class="btn wide" data-harvest style="grid-column:1/-1">${t('harvest')}</button>`
+        : `<button class="btn" data-water ${P.drops ? '' : 'disabled'}>💧 ${t('water', sip || PALM.sip)}</button>`}
+        ${st === 4 ? '' : `<button class="btn ghost" data-daily ${gotDaily ? 'disabled' : ''}>🎁 ${gotDaily ? t('dailyDone') : t('daily')}</button>`}</div></div></section>
+  <section class="box"><div class="h"><h2>🌴 ${t('palmT')}</h2></div><p class="how" style="margin-top:-6px">${t('palmP')}</p>
+    <h3 style="font-size:15px;margin-top:10px">${t('earnT')}</h3><ul class="rules">${t('earn').map(x => `<li>${x}</li>`).join('')}</ul></section>
+  ${P.coupons.length ? `<section class="box"><div class="h"><h2>🎟️ ${t('myCoupons')}</h2></div><div class="list">${[...P.coupons].reverse().map(c =>
+    `<div><div class="grow"><h3>${t('couponTxt', c.amount, c.min)}</h3></div><span class="chip${c.used ? '' : ' g'}">${c.used ? t('used') : t('ready')}</span></div>`).join('')}</div></section>` : ''}`;
+}
+function water() {
+  const P = S.palm, sip = Math.min(PALM.sip, P.drops);
+  if (!sip) return toast(t('noDrops'));
+  P.drops -= sip; P.grown = Math.min(100, P.grown + Math.round(sip * 100 / PALM.need)); save();
+  const rain = $('#rain');
+  if (rain) rain.innerHTML = Array.from({ length: 8 }, (_, i) => `<i style="inset-inline-start:${30 + i * 5}%;animation-delay:${i * 60}ms">💧</i>`).join('');
+  setTimeout(() => { route(); $('#palmArt')?.classList.add('grow'); }, 650);
+}
+
 /* ---------------- router ---------------- */
 let cur = {};
 function route() {
@@ -425,6 +511,7 @@ function route() {
     case 'me': html = me(); break;
     case 'about': html = about(); tab = 'me'; break;
     case 'merchant': html = merchant(); tab = 'me'; break;
+    case 'palm': html = palm(); tab = 'me'; break;
     default: html = home(); tab = 'home';
   }
   app.innerHTML = html;
@@ -439,7 +526,7 @@ function route() {
 document.addEventListener('click', e => {
   const sc = e.target.closest('[data-scroll]');
   if (sc) { e.preventDefault(); const go = () => document.getElementById(sc.dataset.scroll)?.scrollIntoView({ behavior: 'smooth' }); cur.a === '' ? go() : (location.hash = '#/', setTimeout(go, 50)); return; }
-  const el = e.target.closest('[data-now],[data-book],[data-sq],[data-addres],[data-close],[data-copy],[data-q],[data-lang]');
+  const el = e.target.closest('[data-now],[data-book],[data-sq],[data-addres],[data-close],[data-copy],[data-q],[data-lang],[data-water],[data-daily],[data-harvest]');
   if (!el) return;
   const ds = el.dataset;
   if ('now' in ds) { addToCart({ type: 'now', kind: cur.a, id: item(cur.a, cur.b).id, qty: 1 }); toast(t('addedNow')); }
@@ -458,6 +545,12 @@ document.addEventListener('click', e => {
     save(); badge(); route();
   }
   else if ('lang' in ds) setLang(S.lang === 'ar' ? 'en' : 'ar');
+  else if ('water' in ds) water();
+  else if ('daily' in ds) { if (S.palm.daily !== today()) { S.palm.daily = today(); S.palm.drops += PALM.daily; save(); route(); toast(t('daily')); } }
+  else if ('harvest' in ds) {
+    S.palm.grown = 0; S.palm.harvests++; S.palm.coupons.push({ id: Date.now(), amount: PALM.coupon, min: PALM.min, used: 0 }); save(); route();
+    sheet(`<div class="big-emoji">🎉</div><h3 class="center">${t('won')}</h3><p class="center how">${t('couponTxt', PALM.coupon, PALM.min)}</p><br><button class="btn wide" data-close>${t('close')}</button>`);
+  }
 });
 document.addEventListener('change', e => {
   if (e.target.id === 'sq') { sheetQty = Math.max(1, Math.min(99999, parseInt(e.target.value.replace(/\D/g, ''), 10) || 1)); bookSheet(); }
@@ -472,13 +565,16 @@ document.addEventListener('submit', e => {
     if (!v.name.trim() || !v.addr.trim()) return toast(t('fill'));
     S.profile = { name: v.name.trim(), phone, gov: v.gov, addr: v.addr.trim() };
     const items = S.cart.map(c => ({ ...c, price: linePrice(c).p }));
-    const total = items.reduce((a, c) => a + c.price * c.qty, 0);
+    const gross = items.reduce((a, c) => a + c.price * c.qty, 0), cp = bestCoupon(gross);
+    if (cp) cp.used = Date.now();
+    const total = gross - (cp ? cp.amount : 0), earned = Math.floor(total / PALM.perIQD);
+    S.palm.drops += earned;
     // TODO backend: POST the order here. Kept locally for the demo.
     S.orders.push({ no: 1000 + S.orders.length + 1, at: Date.now(), items, total, note: v.note || '' });
     const hasW = items.some(i => i.type === 'w');
     S.cart = []; save(); badge();
     location.hash = hasW ? '#/res' : '#/me';
-    setTimeout(() => sheet(`<div class="big-emoji">✅</div><h3 class="center">${t('orderOk')}</h3><p class="how center">${t('orderOkP')}</p><br><button class="btn wide" data-close>${t('close')}</button>`), 120);
+    setTimeout(() => sheet(`<div class="big-emoji">✅</div><h3 class="center">${t('orderOk')}</h3><p class="how center">${t('orderOkP')}</p><p class="center ok" style="margin-top:8px">${t('earned', earned)}</p><br><button class="btn wide" data-close>${t('close')}</button>`), 120);
   } else if (f.id === 'mForm') {
     // TODO backend: send merchant sign-up request.
     f.reset(); toast(t('mOk'));
