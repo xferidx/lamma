@@ -3,21 +3,20 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>لمّة — الشراء الجماعي في العراق</title>
-<meta name="claude:search" content="Lamma (لمّة) demo: an Arabic-first group-buying shop for Iraq in white and red. Browse products, buy alone or start and join a group where the price drops as more people join, add family baskets to the cart and check out with cash on delivery. A mobile storefront in the style of group-buying shopping apps.">
-<meta name="description" content="لمّة: منصة تجارة جماعية في العراق. كلما زاد عدد المشترين نزل السعر. دفع عند الاستلام وتوصيل لكل المحافظات.">
+<title>لمّة — أسعار الجملة للجميع</title>
+<meta name="description" content="لمّة: عروض جملة من التجار في العراق. التاجر يحدد السعر حسب الكمية المباعة: كلما زادت المبيعات نزل السعر للجميع. أو اشترِ فوراً. دفع عند الاستلام.">
 <meta name="theme-color" content="#e11d2a">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="img/favicon.png">
 <link rel="apple-touch-icon" href="img/icon-192.png">
-<meta property="og:title" content="لمّة — اشترِ مع الناس وادفع أقل">
-<meta property="og:description" content="الشراء الجماعي في العراق: كلما زاد عدد المشترين نزل السعر.">
+<meta property="og:title" content="لمّة — أسعار الجملة للجميع">
+<meta property="og:description" content="التاجر يحدد السعر حسب الكمية: 4,000 عند بيع 50، و3,000 عند بيع 100.">
 <meta property="og:image" content="img/icon-512.png">
 <!-- Asset versions: raise ?v= on every change so CDNs and browsers fetch the new file
      (app.css, data.js and app.js are cached for a year as immutable). -->
-<link rel="preload" href="assets/data.js?v=1" as="script">
-<link rel="preload" href="assets/app.js?v=1" as="script">
-<link rel="stylesheet" href="assets/app.css?v=1">
+<link rel="preload" href="assets/data.js?v=2" as="script">
+<link rel="preload" href="assets/app.js?v=2" as="script">
+<link rel="stylesheet" href="assets/app.css?v=2">
 </head>
 <body>
 <header class="top">
@@ -37,7 +36,7 @@
 <nav class="bottom" id="bottomNav">
   <a href="#/" data-r="home"><i class="ic ic-home"></i><span data-t="navHome">الرئيسية</span></a>
   <a href="#/cats" data-r="cats"><i class="ic ic-cats"></i><span data-t="navCats">الأقسام</span></a>
-  <a href="#/groups" data-r="groups"><i class="ic ic-group"></i><span data-t="navGroups">مجموعاتي</span></a>
+  <a href="#/res" data-r="res"><i class="ic ic-group"></i><span data-t="navRes">حجوزاتي</span></a>
   <a href="#/cart" data-r="cart"><i class="ic ic-cart"></i><span data-t="navCart">السلة</span><em id="cartBadge" hidden>0</em></a>
   <a href="#/me" data-r="me"><i class="ic ic-me"></i><span data-t="navMe">حسابي</span></a>
 </nav>
@@ -46,8 +45,8 @@
 <section class="sheet" id="sheet" hidden></section>
 <div class="toast" id="toast" hidden></div>
 
-<script src="assets/data.js?v=1" defer></script>
-<script src="assets/app.js?v=1" defer></script>
+<script src="assets/data.js?v=2" defer></script>
+<script src="assets/app.js?v=2" defer></script>
 <script>
 if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
 </script>

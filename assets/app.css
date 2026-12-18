@@ -193,3 +193,21 @@ label{display:block;font-size:14px;font-weight:700;margin:10px 0 4px}
 .share{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
 .toast{position:fixed;inset:auto 16px calc(var(--nav) + 80px) 16px;z-index:50;margin:auto;max-width:420px;background:#111;color:#fff;border-radius:12px;padding:12px 16px;text-align:center;font-size:15px}
 @media (prefers-reduced-motion:reduce){*{animation:none!important}}
+
+/* ---------- wholesale offers ---------- */
+.meter{position:relative;height:8px;background:#f1f1f4;border-radius:4px;margin:8px 0 2px}
+.meter b{display:block;height:100%;background:linear-gradient(90deg,#ff7a45,var(--red));border-radius:4px;max-width:100%}
+.meter i{position:absolute;top:-3px;width:3px;height:14px;background:#c9c9d1;border-radius:2px;margin-inline-start:-2px}
+.meter i.hit{background:var(--green)}
+.card .meter{height:6px;margin-top:6px}.card .meter i{height:10px;top:-2px}
+.offer{border:1.5px solid var(--line);border-radius:14px;padding:12px;margin-top:10px;position:relative}
+.offer.focus{border-color:var(--red);box-shadow:0 0 0 3px var(--red-l)}
+.oh{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;padding-inline-end:64px}
+.oh b{font-size:15px}
+.offer>.btn{position:absolute;top:10px;inset-inline-end:10px}
+.oline{font-size:13px;color:var(--mute);margin-top:4px}
+.ok{color:var(--green);font-weight:700}
+.tier.on{border-color:var(--green);background:#ecfdf3}.tier.on b{color:var(--green)}
+.rules{margin:12px 18px 0;font-size:13px;color:var(--mute)}.rules li{margin:3px 0}
+.qty input{width:64px;border:0;text-align:center;outline:0;background:none;font-weight:700}
+.demo{text-align:center;font-size:13px;color:var(--mute);margin:18px 0 4px}

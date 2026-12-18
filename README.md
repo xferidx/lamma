@@ -17,8 +17,12 @@ Static site, no build step: `index.html` + `assets/` + `sw.js`. Deploy this fold
 2. Raise `?v=N` for the changed file in `index.html` (it appears in the preload link and the script/style tag).
 3. If you changed `sw.js`, raise its `V`.
 
-## How group buying works
-Each product has `tiers`: `[[1, aloneprice], [3, price], [6, bestprice]]`. «اشترِ وحدك» pays tier 1;
-«ابدأ مجموعة» opens a group with a 24 h timer and a WhatsApp share link (`#/j/...`); the price drops as
-people join. Open groups and members joining are **simulated** until a backend exists
-(see the `TODO backend` lines in `app.js` for orders and merchant sign-ups).
+## How wholesale deals work
+Each dealer posts an offer with price tiers by **total units sold**, e.g. `w: [[50, 4000], [100, 3000]]`
+= 4,000 each once 50 are sold, 3,000 each once 100 are sold. Customers book any quantity (nothing to pay
+upfront); all bookings add up in one counter; when the offer closes everyone pays the price of the tier
+the total reached. If the minimum is not reached the booking is cancelled free. Anyone can skip the wait
+and buy now at the `retail` price. Several dealers can post offers on the same product and compete.
+
+In the demo, other customers' bookings are **simulated** (they grow through each 3-day offer window) and
+the visitor's orders stay in their browser (see the `TODO backend` lines in `app.js`).

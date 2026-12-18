@@ -1,97 +1,104 @@
-/* Lamma — group-buying storefront (no framework, no build step).
-   Hash routes: #/  #/c/:cat  #/s/:query  #/p/:id  #/b/:id  #/j/:kind/:id/:gid/:count/:end
-                #/cats  #/groups  #/cart  #/checkout  #/me  #/about  #/merchant
-   Everything the visitor does is kept in localStorage until a backend is added. */
+/* Lamma — wholesale volume deals for everyone (no framework, no build step).
+   The model: a dealer posts an offer with price tiers by TOTAL units sold, e.g. 4,000 each at 50 sold,
+   3,000 each at 100 sold. Anyone books any quantity; all bookings add up; when the offer closes everyone
+   pays the price of the tier the total reached. Or skip the wait and buy now at the normal (retail) price.
+   Hash routes: #/  #/c/:cat  #/s/:query  #/p/:id[/:offer]  #/b/:id[/:offer]
+                #/cats[/:cat]  #/res  #/cart  #/checkout  #/me  #/about  #/merchant
+   Until a backend exists, other buyers' bookings are simulated and the visitor's data stays in localStorage. */
 (() => {
 'use strict';
 const D = window.LAMMA, $ = s => document.querySelector(s), app = $('#app');
-const MIN = 60e3, HOUR = 60 * MIN;
+const MIN = 60e3, HOUR = 60 * MIN, DAY = 24 * HOUR, PERIOD = 3 * DAY;
 
 /* ---------------- state ---------------- */
-const KEY = 'lamma.v1';
-const S = Object.assign({ lang: 'ar', cart: [], groups: [], orders: [], profile: {} }, safeJSON(localStorage.getItem(KEY)));
+const KEY = 'lamma.v2';
+const S = Object.assign({ lang: 'ar', cart: [], orders: [], profile: {} }, safeJSON(localStorage.getItem(KEY)));
 function safeJSON(t) { try { return JSON.parse(t) || {}; } catch (_) { return {}; } }
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (_) {} };
+try { localStorage.removeItem('lamma.v1'); } catch (_) {} // old group-buy demo data
 
 /* ---------------- text ---------------- */
 const T = {
   ar: {
-    brand: 'لمّة', searchPh: 'ابحث عن منتج…', navHome: 'الرئيسية', navCats: 'الأقسام', navGroups: 'مجموعاتي', navCart: 'السلة', navMe: 'حسابي',
+    brand: 'لمّة', searchPh: 'ابحث عن منتج…', navHome: 'الرئيسية', navCats: 'الأقسام', navRes: 'حجوزاتي', navCart: 'السلة', navMe: 'حسابي',
     cur: 'د.ع', cod: 'الدفع عند الاستلام', returns: 'إرجاع مضمون', deliver: 'توصيل لكل المحافظات',
     freeDel: 'توصيل مجاني', endsIn: 'ينتهي خلال', firstOrder: 'خصم 10% على أول طلب', firstSub: 'لأول 3 طلبات',
-    heroT: 'اشترِ مع الناس وادفع أقل', heroP: 'كلما زاد عدد المشترين نزل السعر — اجمع أهلك وأصدقاءك.', how: 'كيف تعمل لمّة؟',
-    qFlash: 'عروض البرق', qGroup: 'شراء جماعي', qBasket: 'سلال العائلة', qFresh: 'خضار وفواكه', qSolar: 'طاقة شمسية', qMerchant: 'انضم كتاجر', qGift: 'هدية أول طلب', qTrack: 'طلباتي',
-    flash: 'عروض البرق', baskets: 'سلال العائلة الأسبوعية والشهرية', popular: 'الأكثر طلباً جماعياً', more: 'المزيد',
-    sold: 'بيعت', inGroup: 'بالمجموعة', people: 'أشخاص', person: 'شخص', off: 'خصم', merchants: 'تجار يتنافسون على هذا السعر',
-    buyAlone: 'اشترِ وحدك', startGroup: 'ابدأ مجموعة', joinGroup: 'انضم', joinNow: 'انضم الآن',
-    tiersT: 'السعر ينزل كلما زاد العدد', tierAlone: 'وحدك', tierN: n => `${n} ${n > 2 && n < 11 ? 'أشخاص' : 'شخص'}`,
-    howTxt: 'ادفع سعر المجموعة الحالي؛ وإذا اكتملت المجموعة قبل انتهاء الوقت ينزل سعرك تلقائياً إلى أفضل سعر.',
-    openGroups: n => `${n} مجموعات مفتوحة الآن — انضم وخذ السعر الأقل`, need: n => `ينقصهم <em>${n}</em> ${n === 1 ? 'شخص' : 'أشخاص'}`,
-    joinedToday: n => `${n}+ شخص انضموا لمجموعات خلال 24 ساعة`, refund: 'استرجاع فوري إذا لم يُشحن الطلب', codLine: 'ادفع عند الاستلام — بدون دفع مسبق',
-    addedAlone: 'أُضيف إلى السلة بسعر الشراء الفردي', groupStarted: 'بدأت مجموعتك!', groupJoined: 'انضممت إلى المجموعة!',
-    shareTxt: 'شارك الرابط مع أهلك وأصدقائك — كل شخص ينضم ينزّل السعر للجميع.', shareWa: 'واتساب', copy: 'نسخ الرابط', copied: 'تم نسخ الرابط',
-    nowPrice: 'سعرك الآن', bestPrice: 'السعر إذا اكتملت', toCart: 'الذهاب إلى السلة', keep: 'متابعة التسوق', close: 'إغلاق',
-    waMsg: (name, price, link) => `انضم لمجموعتي على لمّة واشترِ "${name}" بسعر ${price} بدل السعر الكامل 👇\n${link}`,
-    cartT: 'سلة المشتريات', cartEmpty: 'سلتك فارغة', shop: 'تسوّق الآن', modeAlone: 'شراء فردي', modeGroup: 'شراء جماعي',
-    groupProg: (c, t) => `${c} من ${t} في المجموعة`, sub: 'المجموع', delivery: 'التوصيل', free: 'مجاني', total: 'الإجمالي', saved: 'وفّرت',
+    heroT: 'سعر الجملة… للجميع', heroP: 'التاجر يحدد السعر حسب الكمية المباعة: كلما زادت المبيعات نزل السعر للكل. احجز حصتك، أو اشترِ فوراً.', how: 'كيف تعمل لمّة؟',
+    qDeals: 'عروض الجملة', qEnding: 'تنتهي قريباً', qBasket: 'سلال العائلة', qFresh: 'خضار وفواكه', qSolar: 'طاقة شمسية', qMerchant: 'انضم كتاجر', qRes: 'حجوزاتي', qTrack: 'طلباتي',
+    ending: 'عروض قاربت على الاكتمال', baskets: 'سلال العائلة الأسبوعية والشهرية', popular: 'كل عروض الجملة', demo: 'نسخة تجريبية — المنتجات والأسعار والتجار والحجوزات أمثلة للعرض فقط.',
+    sold: 'بيعت', off: 'أرخص من المفرد', dealersN: n => `${n} ${n > 2 ? 'تجار' : 'تاجر'} يتنافسون على السعر`,
+    buyNow: 'اشترِ الآن', buyNowSub: 'سعر المفرد · توصيل فوري', reserve: 'احجز بسعر الجملة', reserveFrom: p => `احجز بالجملة · من ${p}`, book: 'احجز',
+    nowBox: 'لا تريد الانتظار؟', nowBoxP: 'اشترِ الآن بسعر المفرد ويوصلك الطلب خلال 24–48 ساعة.',
+    offersT: 'عروض الجملة من التجار', offersP: 'كل تاجر يحدد سعره حسب الكمية الكلية المباعة. احجز الكمية اللي تحتاجها — حجوزات الكل تنجمع، وكل ما زادت نزل السعر للجميع.',
+    best: 'أفضل سعر', atQty: (q, u) => `عند ${q} ${u}`,
+    booked: (n, top, u) => `تم حجز <b>${n}</b> من ${top} ${u}`, toNext: (n, u, p) => `ينقص ${n} ${u} ليصير السعر ${p}`, startsAt: (n, u) => `يتفعّل سعر الجملة عند ${n} ${u}`,
+    full: p => `اكتمل العرض ✓ السعر النهائي ${p}`, active: p => `سعر الجملة مفعّل: ${p}`,
+    rules: ['احجز الآن بدون أي دفع مسبق.', 'عند انتهاء الوقت تدفع سعر الشريحة اللي وصلتها الكمية الكلية.', 'إذا ما وصلت الكمية للحد الأدنى يُلغى الحجز مجاناً — أو اشترِ فوراً بسعر المفرد.'],
+    qty: 'الكمية', priceNow: 'سعرك الآن', priceIf: (q, u) => `إذا وصلت ${q} ${u}`, notYet: 'لم يتفعّل بعد', estTotal: 'المجموع التقديري',
+    addRes: 'أضف الحجز إلى السلة', addedNow: 'أُضيف إلى السلة بسعر المفرد', addedRes: 'أُضيف الحجز إلى السلة',
+    share: 'شارك العرض حتى يكتمل أسرع', shareWa: 'واتساب', copy: 'نسخ الرابط', copied: 'تم نسخ الرابط',
+    waMsg: (name, dealer, tiers, link) => `عرض جملة على لمّة: ${name} من ${dealer}\n${tiers}\nاحجز حصتك حتى ننزّل السعر سوية 👇\n${link}`,
+    cartT: 'سلة المشتريات', cartEmpty: 'سلتك فارغة', shop: 'تسوّق الآن', typeNow: 'شراء فوري', typeRes: 'حجز جملة',
+    estimate: 'سعر تقديري — يتحدد عند انتهاء العرض', sub: 'المجموع', delivery: 'التوصيل', free: 'مجاني', total: 'الإجمالي', saved: 'وفّرت مقارنة بالمفرد',
     checkout: 'إتمام الطلب', name: 'الاسم', phone: 'رقم الهاتف', gov: 'المحافظة', addr: 'العنوان بالتفصيل', note: 'ملاحظة (اختياري)',
     place: 'تأكيد الطلب — الدفع عند الاستلام', phoneBad: 'اكتب رقم هاتف عراقي صحيح (07xxxxxxxxx)', fill: 'أكمل الاسم والعنوان',
-    orderOk: 'تم استلام طلبك!', orderOkP: 'سنتصل بك لتأكيد الطلب. التاجر الأفضل سعراً يجهّز طلبك وشركة التوصيل توصله لك.',
-    groupsT: 'مجموعاتي', groupsEmpty: 'لم تنضم لأي مجموعة بعد', complete: 'اكتملت ✓', running: 'جارية', expired: 'انتهى الوقت',
-    invite: 'ادعُ أصدقاءك', catsT: 'الأقسام', searchRes: q => `نتائج البحث عن "${q}"`, noRes: 'لا توجد نتائج',
+    close: 'إغلاق', orderOk: 'تم استلام طلبك!', orderOkP: 'المشتريات الفورية تُجهّز الآن. حجوزات الجملة تُجهّز عند انتهاء العرض بالسعر النهائي، وتتابعها من «حجوزاتي».',
+    resT: 'حجوزاتي', resEmpty: 'ما عندك حجوزات جملة بعد', resP: 'تابع وصول الكمية الكلية — السعر ينزل كلما زادت الحجوزات.',
+    stDone: 'اكتمل ✓', stActive: 'السعر مفعّل', stWait: 'بانتظار الكمية', stFailed: 'لم يكتمل — أُلغي بدون دفع', yourQty: (q, u) => `حجزك: ${q} ${u}`,
+    catsT: 'الأقسام', searchRes: q => `نتائج البحث عن "${q}"`, noRes: 'لا توجد نتائج',
     meT: 'حسابي', orders: 'طلباتي', noOrders: 'لا توجد طلبات بعد', lang: 'اللغة', about: 'عن لمّة', merchant: 'انضم كتاجر',
-    order: 'طلب', status: 'قيد التأكيد', perWeek: 'أسبوعياً', perMonth: 'شهرياً', families: 'عائلة',
-    shared: 'دعوة للانضمام إلى مجموعة', sharedP: 'صديقك بدأ مجموعة شراء على لمّة. انضم ليحصل الجميع على سعر أقل.',
-    mName: 'اسم المحل / الشركة', mCity: 'المدينة', mWhat: 'ماذا تبيع؟', mSend: 'إرسال الطلب', mOk: 'وصل طلبك، سنتواصل معك قريباً.',
+    order: 'طلب', status: 'قيد التأكيد', perWeek: 'أسبوعياً', perMonth: 'شهرياً',
+    mIntro: 'اعرض بضاعتك بسعر الجملة لآلاف الزبائن: حدد شرائح السعر حسب الكمية، ولمّة تجمع لك الطلبات.',
+    mName: 'اسم المحل / الشركة', mCity: 'المدينة', mWhat: 'ماذا تبيع؟', mOffer: 'عرضك (اختياري)', mOfferPh: 'مثال: 4,000 للقطعة عند بيع 50 — 3,000 عند بيع 100', mSend: 'إرسال الطلب', mOk: 'وصل طلبك، سنتواصل معك قريباً.',
     vision: 'رؤية لمّة', aboutHtml: `
       <p>لمّة منصة تجارة جماعية تهدف إلى تغيير طريقة شراء المستهلكين وطريقة تنافس التجار في السوق العراقي.</p>
       <p>نجمع الطلبات الفردية ونحوّلها إلى قوة شرائية جماعية، من خلال عروض يطرحها التجار لفترة زمنية محددة أو بكمية محددة، فيتنافس التجار على جذب الطلبات ويستفيد المستهلك من أسعار أكثر تنافسية.</p>
       <p>لمّة ليست متجراً إلكترونياً تقليدياً: لا نملك مخازن ولا أسطول توصيل، بل منصة تقنية تربط التجار بالمستهلكين وتستفيد من البنية التجارية وشركات التوصيل الموجودة.</p>`,
-    howSteps: ['اختر المنتج واضغط «ابدأ مجموعة» أو انضم لمجموعة مفتوحة.', 'شارك الرابط على واتساب — كل شخص ينضم ينزّل السعر للجميع.', 'عند اكتمال المجموعة يحصل الكل على أفضل سعر، والتاجر الأرخص يجهّز الطلب.', 'شركة التوصيل توصل طلبك، وتدفع عند الاستلام.'],
+    howSteps: ['التاجر يطرح عرض جملة: مثلاً 4,000 للقطعة عند بيع 50، و3,000 عند بيع 100، لمدة محددة.', 'تحجز الكمية اللي تحتاجها بدون دفع — حجوزات كل الزبائن تنجمع في عداد واحد.', 'عند انتهاء الوقت يدفع الكل سعر الشريحة اللي وصلتها الكمية الكلية.', 'التاجر يجهّز الطلبات وشركة التوصيل توصلها، وتدفع عند الاستلام. وإذا تحتاجه فوراً، اشترِ بسعر المفرد.'],
     goals: ['خفض الأسعار: منافسة حقيقية بين التجار على أفضل سعر للمستهلك.', 'تجميع الطلبات لزيادة القوة الشرائية.', 'تمكين التجار: قناة بيع جديدة توسّع قاعدة الزبائن.', 'سلال أسبوعية وشهرية للمواد الغذائية والاحتياجات المنزلية.', 'الانطلاق من العراق والتوسع إلى المنطقة.']
   },
   en: {
-    brand: 'Lamma', searchPh: 'Search products…', navHome: 'Home', navCats: 'Categories', navGroups: 'My groups', navCart: 'Cart', navMe: 'You',
+    brand: 'Lamma', searchPh: 'Search products…', navHome: 'Home', navCats: 'Categories', navRes: 'Bookings', navCart: 'Cart', navMe: 'You',
     cur: 'IQD', cod: 'Cash on delivery', returns: 'Easy returns', deliver: 'Delivery to all provinces',
     freeDel: 'Free delivery', endsIn: 'Ends in', firstOrder: '10% off your first order', firstSub: 'On first 3 orders',
-    heroT: 'Buy together, pay less', heroP: 'The more people buy, the lower the price — bring family and friends.', how: 'How Lamma works',
-    qFlash: 'Lightning deals', qGroup: 'Group buy', qBasket: 'Family baskets', qFresh: 'Fruit & veg', qSolar: 'Solar', qMerchant: 'Sell on Lamma', qGift: 'New user gift', qTrack: 'My orders',
-    flash: 'Lightning deals', baskets: 'Weekly & monthly family baskets', popular: 'Most popular group buys', more: 'More',
-    sold: 'sold', inGroup: 'in group', people: 'people', person: 'person', off: 'off', merchants: 'merchants competing for this price',
-    buyAlone: 'Buy alone', startGroup: 'Start a group', joinGroup: 'Join', joinNow: 'Join now',
-    tiersT: 'The price drops as more people join', tierAlone: 'Alone', tierN: n => `${n} people`,
-    howTxt: 'You pay the current group price; if the group fills before time runs out, your price drops to the best price automatically.',
-    openGroups: n => `${n} open groups — join and get the lower price`, need: n => `<em>${n}</em> more needed`,
-    joinedToday: n => `${n}+ people joined groups in 24h`, refund: 'Instant refund if not shipped', codLine: 'Pay on delivery — nothing upfront',
-    addedAlone: 'Added to cart at the single price', groupStarted: 'Your group has started!', groupJoined: 'You joined the group!',
-    shareTxt: 'Share the link with family and friends — every person who joins lowers the price for everyone.', shareWa: 'WhatsApp', copy: 'Copy link', copied: 'Link copied',
-    nowPrice: 'Your price now', bestPrice: 'Price when full', toCart: 'Go to cart', keep: 'Keep shopping', close: 'Close',
-    waMsg: (name, price, link) => `Join my group on Lamma and get "${name}" for ${price} 👇\n${link}`,
-    cartT: 'Cart', cartEmpty: 'Your cart is empty', shop: 'Shop now', modeAlone: 'Single purchase', modeGroup: 'Group purchase',
-    groupProg: (c, t) => `${c} of ${t} in group`, sub: 'Subtotal', delivery: 'Delivery', free: 'Free', total: 'Total', saved: 'You save',
+    heroT: 'Wholesale prices for everyone', heroP: 'Dealers price by total units sold: the more everyone buys, the lower the price for all. Book your share, or buy now.', how: 'How Lamma works',
+    qDeals: 'Wholesale deals', qEnding: 'Ending soon', qBasket: 'Family baskets', qFresh: 'Fruit & veg', qSolar: 'Solar', qMerchant: 'Sell on Lamma', qRes: 'Bookings', qTrack: 'My orders',
+    ending: 'Deals close to the next price', baskets: 'Weekly & monthly family baskets', popular: 'All wholesale deals', demo: 'Demo version — products, prices, dealers and bookings are samples.',
+    sold: 'sold', off: 'below retail', dealersN: n => `${n} dealers competing on price`,
+    buyNow: 'Buy now', buyNowSub: 'Retail price · fast delivery', reserve: 'Book at wholesale price', reserveFrom: p => `Book wholesale · from ${p}`, book: 'Book',
+    nowBox: 'Don’t want to wait?', nowBoxP: 'Buy now at the retail price, delivered in 24–48 hours.',
+    offersT: 'Dealers’ wholesale offers', offersP: 'Each dealer prices by total units sold. Book the quantity you need — everyone’s bookings add up, and the price drops for all as the total grows.',
+    best: 'Best price', atQty: (q, u) => `at ${q} ${u}`,
+    booked: (n, top, u) => `<b>${n}</b> of ${top} ${u} booked`, toNext: (n, u, p) => `${n} ${u} more for ${p}`, startsAt: (n, u) => `Wholesale price starts at ${n} ${u}`,
+    full: p => `Offer complete ✓ final price ${p}`, active: p => `Wholesale price active: ${p}`,
+    rules: ['Book now, nothing to pay upfront.', 'When time is up you pay the price of the tier the total reached.', 'If the minimum is not reached the booking is cancelled free — or buy now at retail.'],
+    qty: 'Quantity', priceNow: 'Your price now', priceIf: (q, u) => `If it reaches ${q} ${u}`, notYet: 'Not active yet', estTotal: 'Estimated total',
+    addRes: 'Add booking to cart', addedNow: 'Added to cart at the retail price', addedRes: 'Booking added to cart',
+    share: 'Share the offer so it fills faster', shareWa: 'WhatsApp', copy: 'Copy link', copied: 'Link copied',
+    waMsg: (name, dealer, tiers, link) => `Wholesale deal on Lamma: ${name} from ${dealer}\n${tiers}\nBook your share so the price drops 👇\n${link}`,
+    cartT: 'Cart', cartEmpty: 'Your cart is empty', shop: 'Shop now', typeNow: 'Buy now', typeRes: 'Wholesale booking',
+    estimate: 'Estimated — final when the offer closes', sub: 'Subtotal', delivery: 'Delivery', free: 'Free', total: 'Total', saved: 'You save vs retail',
     checkout: 'Checkout', name: 'Name', phone: 'Phone number', gov: 'Province', addr: 'Full address', note: 'Note (optional)',
     place: 'Place order — cash on delivery', phoneBad: 'Enter a valid Iraqi phone number (07xxxxxxxxx)', fill: 'Please fill in name and address',
-    orderOk: 'Order received!', orderOkP: 'We will call you to confirm. The best-priced merchant prepares your order and a delivery company brings it to you.',
-    groupsT: 'My groups', groupsEmpty: 'You have not joined any group yet', complete: 'Complete ✓', running: 'Running', expired: 'Time is up',
-    invite: 'Invite friends', catsT: 'Categories', searchRes: q => `Results for "${q}"`, noRes: 'No results',
+    close: 'Close', orderOk: 'Order received!', orderOkP: 'Buy-now items are being prepared. Wholesale bookings are prepared when the offer closes, at the final price — follow them in “Bookings”.',
+    resT: 'My bookings', resEmpty: 'No wholesale bookings yet', resP: 'Follow the total — the price drops as bookings grow.',
+    stDone: 'Complete ✓', stActive: 'Price active', stWait: 'Waiting for quantity', stFailed: 'Not reached — cancelled, nothing to pay', yourQty: (q, u) => `Your booking: ${q} ${u}`,
+    catsT: 'Categories', searchRes: q => `Results for "${q}"`, noRes: 'No results',
     meT: 'You', orders: 'My orders', noOrders: 'No orders yet', lang: 'Language', about: 'About Lamma', merchant: 'Sell on Lamma',
-    order: 'Order', status: 'Awaiting confirmation', perWeek: 'weekly', perMonth: 'monthly', families: 'families',
-    shared: 'Invitation to join a group', sharedP: 'Your friend started a group buy on Lamma. Join so everyone gets a lower price.',
-    mName: 'Shop / company name', mCity: 'City', mWhat: 'What do you sell?', mSend: 'Send request', mOk: 'Request received — we will contact you soon.',
+    order: 'Order', status: 'Awaiting confirmation', perWeek: 'weekly', perMonth: 'monthly',
+    mIntro: 'Sell at wholesale to thousands of customers: set price tiers by quantity and Lamma pools the orders for you.',
+    mName: 'Shop / company name', mCity: 'City', mWhat: 'What do you sell?', mOffer: 'Your offer (optional)', mOfferPh: 'e.g. 4,000 each at 50 sold — 3,000 at 100 sold', mSend: 'Send request', mOk: 'Request received — we will contact you soon.',
     vision: 'Our vision', aboutHtml: `
       <p>Lamma is a group-commerce platform that changes how consumers buy and how merchants compete in the Iraqi market.</p>
       <p>We pool individual orders into collective buying power through offers merchants post for a set time or quantity, so merchants compete for orders and consumers get better prices.</p>
       <p>Lamma is not a traditional online store: no warehouses, no delivery fleet — a technology platform that connects merchants and consumers using the existing trade and delivery networks.</p>`,
-    howSteps: ['Pick a product and tap “Start a group”, or join an open group.', 'Share the link on WhatsApp — each person who joins lowers the price for everyone.', 'When the group fills, everyone gets the best price and the cheapest merchant prepares the order.', 'A delivery company brings it to you; pay on delivery.'],
+    howSteps: ['A dealer posts a wholesale offer: e.g. 4,000 each at 50 sold, 3,000 each at 100 sold, for a set time.', 'You book the quantity you need, paying nothing — everyone’s bookings add up in one counter.', 'When time is up, everyone pays the price of the tier the total reached.', 'The dealer prepares the orders and a delivery company brings them; pay on delivery. Need it now? Buy at retail.'],
     goals: ['Lower prices through real competition between merchants.', 'Pool orders to increase buying power.', 'Empower merchants with a new sales channel.', 'Weekly and monthly baskets for groceries and household needs.', 'Start in Iraq and expand across the region.']
   }
 };
 const t = (k, ...a) => { const v = (T[S.lang] || T.ar)[k]; return typeof v === 'function' ? v(...a) : v ?? k; };
 const GOVS = { ar: ['بغداد', 'البصرة', 'نينوى', 'أربيل', 'النجف', 'كربلاء', 'السليمانية', 'دهوك', 'الأنبار', 'بابل', 'ذي قار', 'ديالى', 'كركوك', 'صلاح الدين', 'واسط', 'القادسية', 'ميسان', 'المثنى'],
   en: ['Baghdad', 'Basra', 'Nineveh', 'Erbil', 'Najaf', 'Karbala', 'Sulaymaniyah', 'Duhok', 'Anbar', 'Babil', 'Dhi Qar', 'Diyala', 'Kirkuk', 'Salah al-Din', 'Wasit', 'Qadisiyah', 'Maysan', 'Muthanna'] };
-const NAMES = { ar: ['علي', 'زهراء', 'حسين', 'مريم', 'مصطفى', 'نور', 'سجاد', 'فاطمة', 'حيدر', 'زينب', 'محمد', 'رقية', 'عباس', 'هدى', 'أحمد', 'سارة'],
-  en: ['Ali', 'Zahraa', 'Hussein', 'Maryam', 'Mustafa', 'Noor', 'Sajjad', 'Fatima', 'Haider', 'Zainab', 'Mohammed', 'Ruqaya', 'Abbas', 'Huda', 'Ahmed', 'Sara'] };
-const COLORS = ['#e11d2a', '#f97316', '#0ea5e9', '#8b5cf6', '#16a34a', '#db2777', '#0891b2', '#ca8a04'];
 
 /* ---------------- helpers ---------------- */
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -100,58 +107,76 @@ const money = n => `<span class="num">${fmt(n)}</span> <small>${t('cur')}</small
 const moneyTxt = n => `${fmt(n)} ${t('cur')}`;
 const kfmt = n => n >= 1000 ? (n / 1000).toFixed(n >= 10000 ? 0 : 1).replace(/\.0$/, '') + 'K' : String(n);
 const nm = x => x[S.lang] || x.ar;
+const unit = it => nm(D.units[it.u] || D.units.pc);
 function rng(seed) { let s = seed >>> 0 || 1; return () => (s = (s * 1664525 + 1013904223) >>> 0) / 4294967296; }
-const mask = n => n.length <= 2 ? n + '***' : n[0] + '***' + n[n.length - 1];
+const r250 = p => p >= 100000 ? Math.round(p / 5000) * 5000 : Math.round(p / 250) * 250;
 
 const item = (kind, id) => kind === 'b' ? D.baskets.find(b => b.id === id) : D.products.find(p => p.id === +id);
-const aloneP = it => it.tiers[0][1];
-const bestP = it => it.tiers[it.tiers.length - 1][1];
-const target = it => it.tiers[it.tiers.length - 1][0];
-const priceAt = (it, n) => it.tiers.reduce((p, [c, v]) => n >= c ? v : p, aloneP(it));
-const offPct = it => Math.round((1 - bestP(it) / aloneP(it)) * 100);
-const link = (kind, it) => kind === 'b' ? `#/b/${it.id}` : `#/p/${it.id}`;
+const link = (kind, it, key) => `#/${kind}/${it.id}${key ? '/' + key : ''}`;
+const idNum = it => +String(it.id).replace(/\D/g, '') + (String(it.id)[0] === 'b' ? 500 : 0);
+
+/* ---------------- wholesale offers ----------------
+   Each dealer listed on an item has one offer per 3-day window. The lead dealer's tiers come from data.js;
+   the others are generated near them. Other buyers' bookings are simulated: they grow steadily through
+   the window. The visitor's own placed bookings are added on top. */
+function offers(kind, it) {
+  const now = Date.now(), win = Math.floor(now / PERIOD);
+  return it.dealers.map((d, k) => {
+    const r = rng(idNum(it) * 7919 + k * 104729 + win * 31);
+    const tiers = k === 0 ? it.w : it.w.map(([q, p], i) => [Math.max(5, Math.round(q * (0.7 + r() * 0.7) / 5) * 5), r250(p * (0.96 + r() * 0.08) - i)]);
+    tiers.sort((a, b) => a[0] - b[0]);
+    for (let i = 1; i < tiers.length; i++) if (tiers[i][1] >= tiers[i - 1][1]) tiers[i][1] = r250(tiers[i - 1][1] * 0.94);
+    const top = tiers[tiers.length - 1][0];
+    const start = win * PERIOD, end = start + PERIOD - k * 5 * HOUR - Math.floor(r() * 10) * HOUR;
+    const b0 = top * (0.08 + r() * 0.3), b1 = top * (0.7 + r() * 0.55);
+    const f = Math.min(1, (now - start) / (end - start));
+    const key = `${kind}${it.id}-${k}`;
+    const sim = Math.floor(b0 + (b1 - b0) * f);
+    return { key, k, kind, it, dealer: D.dealers[d], tiers, top, end: end > now ? end : end + PERIOD, units: sim + mine(key) };
+  }).sort((a, b) => a.tiers[a.tiers.length - 1][1] - b.tiers[b.tiers.length - 1][1]);
+}
+const offerByKey = key => { const m = /^([pb])(.+)-(\d+)$/.exec(key || ''); if (!m) return null; const it = item(m[1], m[2]); return it && offers(m[1], it).find(o => o.key === key); };
+const mine = key => S.orders.reduce((a, o) => a + o.items.filter(i => i.type === 'w' && i.ok === key).reduce((b, i) => b + i.qty, 0), 0);
+const reached = (o, units = o.units) => o.tiers.filter(([q]) => units >= q).pop() || null;
+const nextTier = (o, units = o.units) => o.tiers.find(([q]) => units < q) || null;
+const bestW = it => Math.min(...offers('x', it).map(o => o.tiers[o.tiers.length - 1][1]));
+const offPct = it => Math.round((1 - bestW(it) / it.retail) * 100);
 
 function pic(it, tag) {
   const inner = it.img ? `<img src="${esc(it.img)}" alt="" loading="lazy" decoding="async">` : `<span aria-hidden="true">${it.e}</span>`;
   return `<div class="pic" style="--c:${it.c}">${inner}${tag ? `<b class="tag">${tag}</b>` : ''}</div>`;
 }
 const clock = (end, red) => `<span class="clock${red ? ' red' : ''}" data-end="${end}"></span>`;
-function avatars(names, empty) {
-  return `<span class="av">${names.map((n, i) => `<i style="background:${COLORS[(n.charCodeAt(0) + i) % COLORS.length]}">${esc(n[0])}</i>`).join('')}${'<i class="empty">+</i>'.repeat(Math.min(empty, 2))}</span>`;
-}
 
-/* Open groups shown on product pages. Until a backend exists they are generated from a seed
-   that changes every 6 hours, so they look the same on every reload within that window. */
-function openGroups(kind, it) {
-  const block = Math.floor(Date.now() / (6 * HOUR)), r = rng((kind === 'b' ? 900 : 0) + +String(it.id).replace(/\D/g, '') * 7919 + block * 31);
-  const tg = target(it), n = 2 + Math.floor(r() * 3), out = [];
-  for (let i = 0; i < n; i++) {
-    const have = Math.max(1, Math.min(tg - 1, 1 + Math.floor(r() * (tg - 1))));
-    const names = Array.from({ length: Math.min(have, 3) }, () => NAMES[S.lang][Math.floor(r() * 16)]);
-    const city = GOVS[S.lang][Math.floor(r() * 8)];
-    const end = (block + 1) * 6 * HOUR + Math.floor(r() * 180) * MIN;
-    out.push({ gid: `${kind}${it.id}-${block}-${i}`, have, names, city, end });
-  }
-  return out.sort((a, b) => (tg - a.have) - (tg - b.have));
+/* progress bar with a mark at each tier */
+function meter(o, units = o.units) {
+  const max = o.top * 1.0;
+  return `<div class="meter"><b style="width:${Math.min(100, units / max * 100)}%"></b>${o.tiers.map(([q]) =>
+    `<i class="${units >= q ? 'hit' : ''}" style="inset-inline-start:${q / max * 100}%"></i>`).join('')}</div>`;
 }
-/* My groups grow over time (simulated friends joining) until the backend counts real members. */
-function groupCount(g) {
-  const it = item(g.kind, g.pid); if (!it) return g.base;
-  const grown = Math.floor((Math.min(Date.now(), g.end) - g.created) / (12 * MIN));
-  return Math.min(target(it), g.base + Math.max(0, grown));
+function statusLine(o, units = o.units) {
+  const u = unit(o.it), r = reached(o, units), n = nextTier(o, units);
+  if (!n) return `<span class="ok">${t('full', moneyTxt(r[1]))}</span>`;
+  if (!r) return t('startsAt', n[0], u) + ' · ' + t('toNext', n[0] - units, u, moneyTxt(n[1]));
+  return `<span class="ok">${t('active', moneyTxt(r[1]))}</span> · ${t('toNext', n[0] - units, u, moneyTxt(n[1]))}`;
+}
+function tierChips(o, units = o.units) {
+  const u = unit(o.it);
+  return `<div class="tiers">${o.tiers.map(([q, p]) => `<div class="tier${units >= q ? ' on' : ''}"><small>${t('atQty', q, u)}</small><b class="num">${fmt(p)}</b><small>${t('cur')}</small></div>`).join('')}</div>`;
 }
 
 /* ---------------- cart ---------------- */
-function addToCart(kind, id, mode, gid) {
-  const key = `${kind}:${id}:${mode}:${gid || ''}`, f = S.cart.find(c => c.key === key);
-  f ? f.qty++ : S.cart.push({ key, kind, id, mode, gid: gid || null, qty: 1 });
+function addToCart(line) {
+  const key = line.type === 'now' ? `now:${line.kind}${line.id}` : `w:${line.ok}`, f = S.cart.find(c => c.key === key);
+  f ? f.qty += line.qty : S.cart.push({ key, ...line });
   save(); badge();
 }
 function linePrice(c) {
-  const it = item(c.kind, c.id); if (!it) return 0;
-  if (c.mode === 'alone') return aloneP(it);
-  const g = S.groups.find(x => x.gid === c.gid);
-  return priceAt(it, g ? groupCount(g) : target(it));
+  const it = item(c.kind, c.id); if (!it) return { p: 0 };
+  if (c.type === 'now') return { p: it.retail };
+  const o = offerByKey(c.ok); if (!o) return { p: it.retail, est: true };
+  const units = o.units + c.qty, r = reached(o, units);
+  return { p: r ? r[1] : o.tiers[0][1], est: true, o };
 }
 function badge() {
   const n = S.cart.reduce((a, c) => a + c.qty, 0), b = $('#cartBadge');
@@ -162,29 +187,28 @@ function badge() {
 let toastT;
 function toast(msg) { const el = $('#toast'); el.textContent = msg; el.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => el.hidden = true, 2200); }
 function sheet(html) { $('#sheet').innerHTML = html; $('#sheet').hidden = $('#sheetBg').hidden = false; tick(); }
-function closeSheet() { $('#sheet').hidden = $('#sheetBg').hidden = true; }
+function closeSheet() { $('#sheet').hidden = $('#sheetBg').hidden = true; sheetOffer = null; }
 $('#sheetBg').onclick = closeSheet;
 
 function tick() {
   const now = Date.now();
   document.querySelectorAll('.clock[data-end]').forEach(el => {
     let s = Math.max(0, Math.floor((+el.dataset.end - now) / 1000));
-    const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60; s %= 60;
-    const html = [h, m, s].map(x => `<i>${String(x).padStart(2, '0')}</i>`).join(':');
-    if (el.innerHTML !== html) el.innerHTML = html;
+    const d = Math.floor(s / 86400), h = Math.floor(s / 3600) % 24, m = Math.floor(s / 60) % 60; s %= 60;
+    const parts = (d ? [d + (S.lang === 'ar' ? ' يوم' : 'd'), h, m] : [h, m, s]).map(x => `<i>${typeof x === 'number' ? String(x).padStart(2, '0') : x}</i>`).join(':');
+    if (el.innerHTML !== parts) el.innerHTML = parts;
   });
 }
 setInterval(tick, 1000);
 
 /* ---------------- shared pieces ---------------- */
 function card(it, kind = 'p') {
-  const off = offPct(it);
-  return `<a class="card" href="${link(kind, it)}">${pic(it, off >= 10 ? `-${off}%` : '')}
+  const o = offers(kind, it)[0], u = unit(it), off = offPct(it);
+  return `<a class="card" href="${link(kind, it)}">${pic(it, off >= 5 ? `-${off}%` : '')}
     <div class="t">${esc(nm(it))}</div>
-    <div class="meta"><div><span class="price">${money(bestP(it))}</span><span class="was num">${fmt(aloneP(it))}</span></div>
-    <div class="sub"><span class="chip">👥 ${target(it)} ${t('inGroup')}</span>${it.sold ? `<span>${kfmt(it.sold)} ${t('sold')}</span>` : ''}</div></div></a>`;
+    <div class="meta"><div><span class="price">${money(o.tiers[o.tiers.length - 1][1])}</span><span class="was num">${fmt(it.retail)}</span></div>
+    ${meter(o)}<div class="sub"><span>${o.units}/${o.top} ${u}</span><span>· ${it.dealers.length} 🏪</span></div></div></a>`;
 }
-const flashEnd = () => (Math.floor(Date.now() / (3 * HOUR)) + 1) * 3 * HOUR;
 const dayEnd = () => { const d = new Date(); d.setHours(24, 0, 0, 0); return d.getTime(); };
 
 function catTabs(active) {
@@ -195,31 +219,34 @@ function catTabs(active) {
 /* ---------------- pages ---------------- */
 function home() {
   catTabs('all');
-  const flash = [...D.products].sort((a, b) => offPct(b) - offPct(a)).slice(0, 10);
-  const popular = [...D.products].sort((a, b) => b.sold - a.sold);
+  // offers nearest to their next price tier
+  const close = D.products.map(p => { const o = offers('p', p)[0], n = nextTier(o); return { p, o, gap: n ? (n[0] - o.units) / o.top : 9 }; })
+    .sort((a, b) => a.gap - b.gap).slice(0, 10);
   return `
   <div class="trust">✅ <span>${t('cod')}</span><span>${t('returns')}</span><span>${t('deliver')}</span></div>
   <div class="promo"><div><b>🚚 ${t('freeDel')}</b><small>${t('endsIn')}</small> ${clock(dayEnd())}</div>
     <div><b>🎟️ ${t('firstOrder')}</b><small>${t('firstSub')}</small></div></div>
-  <section class="hero"><div class="ppl" aria-hidden="true">🛒</div><div><h1>${t('heroT')}</h1><p>${t('heroP')}</p>
+  <section class="hero"><div class="ppl" aria-hidden="true">📦</div><div><h1>${t('heroT')}</h1><p>${t('heroP')}</p>
     <a class="btn sm" href="#/about">${t('how')}</a></div></section>
   <section class="box quick">
-    <a href="#/" data-scroll="flash"><span>⚡</span>${t('qFlash')}</a><a href="#/c/all"><span>👥</span>${t('qGroup')}</a>
+    <a href="#/c/all"><span>📦</span>${t('qDeals')}</a><a href="#/" data-scroll="ending"><span>⏳</span>${t('qEnding')}</a>
     <a href="#/" data-scroll="baskets"><span>🧺</span>${t('qBasket')}</a><a href="#/c/fresh"><span>🍅</span>${t('qFresh')}</a>
     <a href="#/c/solar"><span>☀️</span>${t('qSolar')}</a><a href="#/merchant"><span>🏪</span>${t('qMerchant')}</a>
-    <a href="#/c/grocery"><span>🎁</span>${t('qGift')}</a><a href="#/me"><span>📦</span>${t('qTrack')}</a></section>
-  <section class="box" id="flash"><div class="h"><h2>⚡ ${t('flash')}</h2><span><small>${t('endsIn')}</small> ${clock(flashEnd(), true)}</span></div>
-    <div class="row">${flash.map(p => {
-      const pct = 35 + (p.sold * 7) % 60;
-      return `<a class="card" href="#/p/${p.id}">${pic(p, `-${offPct(p)}%`)}<div class="meta" style="padding-top:8px">
-        <span class="price">${money(bestP(p))}</span><div class="sub">${kfmt(p.sold)} ${t('sold')}</div><div class="bar"><b style="width:${pct}%"></b></div></div></a>`;
+    <a href="#/res"><span>📋</span>${t('qRes')}</a><a href="#/me"><span>🚚</span>${t('qTrack')}</a></section>
+  <section class="box" id="ending"><div class="h"><h2>⏳ ${t('ending')}</h2></div>
+    <div class="row">${close.map(({ p, o }) => {
+      const n = nextTier(o), r = reached(o);
+      return `<a class="card" href="#/p/${p.id}/${o.key}">${pic(p)}<div class="meta" style="padding-top:8px">
+        <span class="price">${money((r || o.tiers[0])[1])}</span>${meter(o)}
+        <div class="sub">${n ? t('toNext', n[0] - o.units, unit(p), fmt(n[1])) : '✓'}</div><div class="sub">${clock(o.end)}</div></div></a>`;
     }).join('')}</div></section>
   <section class="box" id="baskets"><div class="h"><h2>🧺 ${t('baskets')}</h2></div>
-    ${D.baskets.map(b => `<a class="basket" href="#/b/${b.id}">${pic(b)}<div style="flex:1;min-width:0"><h3>${esc(nm(b))}</h3><p>${esc(S.lang === 'en' ? b.descEn : b.descAr)}</p>
-      <span class="price">${money(bestP(b))}</span><span class="was num">${fmt(aloneP(b))}</span>
-      <div class="sub"><span class="chip">👥 ${target(b)} ${t('families')}</span><span>${b.period === 'week' ? t('perWeek') : t('perMonth')}</span></div></div></a>`).join('')}</section>
-  <div class="h" style="margin-top:14px"><h2>🔥 ${t('popular')}</h2></div>
-  <div class="grid">${popular.map(p => card(p)).join('')}</div>`;
+    ${D.baskets.map(b => { const o = offers('b', b)[0]; return `<a class="basket" href="#/b/${b.id}">${pic(b)}<div style="flex:1;min-width:0"><h3>${esc(nm(b))}</h3><p>${esc(S.lang === 'en' ? b.descEn : b.descAr)}</p>
+      <span class="price">${money(o.tiers[o.tiers.length - 1][1])}</span><span class="was num">${fmt(b.retail)}</span>
+      ${meter(o)}<div class="sub"><span>${o.units}/${o.top} ${unit(b)}</span><span>· ${b.period === 'week' ? t('perWeek') : t('perMonth')}</span></div></div></a>`; }).join('')}</section>
+  <div class="h" style="margin-top:14px"><h2>📦 ${t('popular')}</h2></div>
+  <div class="grid">${[...D.products].sort((a, b) => b.sold - a.sold).map(p => card(p)).join('')}</div>
+  <p class="demo">${t('demo')}</p>`;
 }
 
 function listing(cat) {
@@ -237,69 +264,74 @@ function search(q) {
     (ps.length ? `<div class="grid">${ps.map(p => card(p)).join('')}</div>` : `<div class="empty"><div>🔍</div>${t('noRes')}</div>`);
 }
 
-function product(kind, id, sharedGroup) {
+function product(kind, id, focus) {
   const it = item(kind, id); if (!it) return notFound();
   catTabs(kind === 'p' ? it.cat : '');
-  const groups = openGroups(kind, it);
-  if (sharedGroup) groups.unshift(sharedGroup);
-  const tg = target(it), unit = kind === 'b' ? t('families') : t('people');
+  const os = offers(kind, it), best = os[0].tiers[os[0].tiers.length - 1][1];
   const desc = kind === 'b' ? `<p class="how">${esc(S.lang === 'en' ? it.descEn : it.descAr)}</p>` : '';
   document.body.classList.add('has-buybar');
   return `<div class="pp"><div class="gal">${pic(it)}</div><div>
-    <div class="strip">⚡ <span>${offPct(it)}% ${t('off')}</span><span class="price">${money(bestP(it))}</span>
+    <div class="strip">📦 <span class="price">${money(best)}</span><span>-${offPct(it)}% ${t('off')}</span>
       ${it.sold ? `<span class="sold">${fmt(it.sold)} ${t('sold')}</span>` : ''}</div>
     <div class="pbody">
-      <div class="okline">✅ ${t('codLine')} · ${t('refund')}</div>
+      <div class="okline">✅ ${t('cod')} · ${t('deliver')}</div>
       <h1>${esc(nm(it))}</h1>${desc}
-      <div class="sub">${it.rating ? `<span>⭐ ${it.rating}</span>` : ''}${it.merchants ? `<span class="chip o">🏪 ${it.merchants} ${t('merchants')}</span>` : ''}
-        <span class="chip g">👥 ${t('joinedToday', 50 + (+String(it.id).replace(/\D/g, '') * 37) % 400)}</span></div>
+      <div class="sub">${it.rating ? `<span>⭐ ${it.rating}</span>` : ''}<span class="chip o">🏪 ${t('dealersN', os.length)}</span></div>
     </div>
-    <section class="box"><div class="h"><h2>📉 ${t('tiersT')}</h2></div>
-      <div class="tiers">${it.tiers.map(([c, v], i) => `<div class="tier${i === it.tiers.length - 1 ? ' best' : ''}"><small>${i === 0 ? t('tierAlone') : (kind === 'b' ? `${c} ${unit}` : t('tierN', c))}</small><b class="num">${fmt(v)}</b><small>${t('cur')}</small></div>`).join('')}</div>
-      <p class="how">${t('howTxt')}</p></section>
-    <section class="box"><div class="h"><h2>👥 ${t('openGroups', groups.length)}</h2></div>
-      ${groups.map(g => `<div class="grp">${avatars(g.names, tg - g.have)}<div class="who"><b>${esc(mask(g.names[0]))}</b> · ${esc(g.city)}
-        <small>${t('need', tg - g.have)} · ${clock(g.end)}</small></div>
-        <button class="btn sm" data-join="${g.gid}">${t('joinNow')}</button></div>`).join('')}
-    </section></div></div>
+    <section class="box"><div class="h"><h2>📦 ${t('offersT')}</h2></div><p class="how" style="margin:-4px 0 6px">${t('offersP')}</p>
+      ${os.map((o, i) => `<div class="offer${o.key === focus ? ' focus' : ''}" id="o-${o.key}">
+        <div class="oh"><b>🏪 ${esc(nm(o.dealer))}</b><span class="sub">${GOVS[S.lang][o.dealer.city]} · ⭐ ${o.dealer.rating}</span>${i === 0 ? `<span class="chip g">${t('best')}</span>` : ''}</div>
+        ${tierChips(o)}${meter(o)}
+        <div class="sub" style="margin-top:4px"><span>${t('booked', o.units, o.top, unit(it))}</span><span>· ${clock(o.end)}</span></div>
+        <div class="oline">${statusLine(o)}</div>
+        <button class="btn sm" data-book="${o.key}">${t('book')}</button></div>`).join('')}
+      <ol class="rules">${t('rules').map(r => `<li>${r}</li>`).join('')}</ol></section>
+    <section class="box"><div class="h"><h2>⚡ ${t('nowBox')}</h2><b class="price">${money(it.retail)}</b></div><p class="how" style="margin:0">${t('nowBoxP')}</p></section>
+  </div></div>
   <div class="buybar"><div class="wrap">
-    <button class="alone" data-alone><b class="num">${fmt(aloneP(it))}</b><small>${t('buyAlone')}</small></button>
-    <button class="group" data-start><b class="num">${fmt(bestP(it))} ${t('cur')}</b><small>${t('startGroup')} · ${tg} ${unit}</small></button>
+    <button class="alone" data-now><b class="num">${fmt(it.retail)}</b><small>${t('buyNow')}</small></button>
+    <button class="group" data-book="${os[0].key}"><b class="num">${fmt(best)} ${t('cur')}</b><small>${t('reserve')}</small></button>
   </div></div>`;
 }
 
-function groupSheet(kind, it, g, started) {
-  const n = groupCount(g), tg = target(it);
-  const url = `${location.origin}${location.pathname}#/j/${kind}/${it.id}/${encodeURIComponent(g.gid)}/${n}/${g.end}`;
-  const wa = 'https://wa.me/?text=' + encodeURIComponent(t('waMsg', nm(it), moneyTxt(bestP(it)), url));
-  sheet(`<div class="big-emoji">${n >= tg ? '🎉' : '👥'}</div><h3 class="center">${started ? t('groupStarted') : t('groupJoined')}</h3>
-    <p class="center sub" style="justify-content:center">${t('groupProg', n, tg)} · ${clock(g.end)}</p>
-    <div class="bar" style="height:8px;margin:10px 0"><b style="width:${n / tg * 100}%"></b></div>
-    <div class="tot"><span>${t('nowPrice')}</span><b class="price">${money(priceAt(it, n))}</b></div>
-    <div class="tot"><span>${t('bestPrice')}</span><b>${money(bestP(it))}</b></div>
-    <p class="how">${t('shareTxt')}</p>
-    <div class="share"><a class="btn wa" href="${wa}" target="_blank" rel="noopener">💬 ${t('shareWa')}</a><button class="btn ghost" data-copy="${esc(url)}">🔗 ${t('copy')}</button></div>
-    <div class="share"><a class="btn" href="#/cart">${t('toCart')}</a><button class="btn ghost" data-close>${t('keep')}</button></div>`);
+/* booking sheet: choose quantity for one dealer's offer */
+let sheetOffer = null, sheetQty = 1;
+function bookSheet() {
+  const o = offerByKey(sheetOffer); if (!o) return closeSheet();
+  const it = o.it, u = unit(it), units = o.units + sheetQty, r = reached(o, units), last = o.tiers[o.tiers.length - 1];
+  const url = `${location.origin}${location.pathname}${link(o.kind, it, o.key)}`;
+  const tiersTxt = o.tiers.map(([q, p]) => `${moneyTxt(p)} ${t('atQty', q, u)}`).join(' — ');
+  const wa = 'https://wa.me/?text=' + encodeURIComponent(t('waMsg', nm(it), nm(o.dealer), tiersTxt, url));
+  sheet(`<h3>🏪 ${esc(nm(o.dealer))}</h3><p class="sub" style="margin-bottom:8px">${esc(nm(it))}</p>
+    ${tierChips(o, units)}${meter(o, units)}
+    <p class="sub" style="margin:4px 0 10px">${t('booked', units, o.top, u)} · ${clock(o.end)}</p>
+    <div class="tot"><span>${t('qty')}</span><div class="qty"><button data-sq="-1">−</button><input id="sq" class="num" inputmode="numeric" value="${sheetQty}" aria-label="${t('qty')}"><button data-sq="1">+</button></div></div>
+    <div class="tot"><span>${t('priceNow')}</span><b>${r ? money(r[1]) : t('notYet')}</b></div>
+    <div class="tot"><span>${t('priceIf', last[0], u)}</span><b class="price">${money(last[1])}</b></div>
+    <div class="tot big"><span>${t('estTotal')}</span><b>${money((r || o.tiers[0])[1] * sheetQty)}</b></div>
+    <p class="how">${statusLine(o, units)}</p><br>
+    <button class="btn wide" data-addres>${t('addRes')}</button>
+    <p class="how center" style="margin-top:12px">${t('share')}</p>
+    <div class="share"><a class="btn wa" href="${wa}" target="_blank" rel="noopener">💬 ${t('shareWa')}</a><button class="btn ghost" data-copy="${esc(url)}">🔗 ${t('copy')}</button></div>`);
 }
 
 function cart() {
   catTabs('');
   if (!S.cart.length) return `<div class="box empty"><div>🛒</div><p>${t('cartEmpty')}</p><br><a class="btn" href="#/">${t('shop')}</a></div>`;
-  let sub = 0, full = 0;
+  let sub = 0, full = 0, anyEst = false;
   const rows = S.cart.map((c, i) => {
     const it = item(c.kind, c.id); if (!it) return '';
-    const p = linePrice(c); sub += p * c.qty; full += aloneP(it) * c.qty;
-    const g = c.gid && S.groups.find(x => x.gid === c.gid);
-    return `<div><a href="${link(c.kind, it)}">${pic(it)}</a><div class="grow"><h3>${esc(nm(it))}</h3>
-      <div class="sub">${c.mode === 'group' ? `<span class="chip">👥 ${t('modeGroup')}</span>${g ? `<span>${t('groupProg', groupCount(g), target(it))}</span>` : ''}` : `<span>${t('modeAlone')}</span>`}</div>
-      <span class="price">${money(p)}</span></div>
+    const { p, est, o } = linePrice(c); sub += p * c.qty; full += it.retail * c.qty; anyEst ||= !!est;
+    return `<div><a href="${link(c.kind, it, c.ok)}">${pic(it)}</a><div class="grow"><h3>${esc(nm(it))}</h3>
+      <div class="sub">${c.type === 'w' ? `<span class="chip">📦 ${t('typeRes')}</span>${o ? `<span>${esc(nm(o.dealer))}</span>` : ''}` : `<span class="chip o">⚡ ${t('typeNow')}</span>`}</div>
+      <span class="price">${money(p)}</span>${est ? `<div class="sub">${t('estimate')}</div>` : ''}</div>
       <div class="qty"><button data-q="${i}" data-d="-1">−</button><span>${c.qty}</span><button data-q="${i}" data-d="1">+</button></div></div>`;
   }).join('');
   return `<section class="box"><div class="h"><h2>${t('cartT')}</h2></div><div class="list">${rows}</div></section>
   <section class="box"><div class="tot"><span>${t('sub')}</span><b>${money(sub)}</b></div>
     <div class="tot"><span>${t('delivery')}</span><b style="color:var(--green)">${t('free')}</b></div>
     ${full > sub ? `<div class="tot" style="color:var(--green)"><span>${t('saved')}</span><b>${money(full - sub)}</b></div>` : ''}
-    <div class="tot big"><span>${t('total')}</span><b>${money(sub)}</b></div><br>
+    <div class="tot big"><span>${t('total')}</span><b>${money(sub)}</b></div>${anyEst ? `<p class="how">${t('estimate')}</p>` : ''}<br>
     <a class="btn wide" href="#/checkout">${t('checkout')}</a></section>`;
 }
 
@@ -308,24 +340,27 @@ function checkout() {
   if (!S.cart.length) return cart();
   const p = S.profile;
   return `<form class="box" id="coForm"><div class="h"><h2>${t('checkout')}</h2></div>
-    <label>${t('name')}</label><input class="in" name="name" required value="${esc(p.name || '')}">
-    <label>${t('phone')}</label><input class="in num" name="phone" type="tel" inputmode="tel" required placeholder="07xx xxx xxxx" value="${esc(p.phone || '')}" style="text-align:start">
-    <label>${t('gov')}</label><select class="in" name="gov">${GOVS[S.lang].map((g, i) => `<option value="${i}"${+p.gov === i ? ' selected' : ''}>${g}</option>`).join('')}</select>
-    <label>${t('addr')}</label><input class="in" name="addr" required value="${esc(p.addr || '')}">
-    <label>${t('note')}</label><textarea class="in" name="note" rows="2"></textarea><br><br>
+    <label for="f-name">${t('name')}</label><input class="in" id="f-name" name="name" required value="${esc(p.name || '')}">
+    <label for="f-phone">${t('phone')}</label><input class="in num" id="f-phone" name="phone" type="tel" inputmode="tel" required placeholder="07xx xxx xxxx" value="${esc(p.phone || '')}" style="text-align:start">
+    <label for="f-gov">${t('gov')}</label><select class="in" id="f-gov" name="gov">${GOVS[S.lang].map((g, i) => `<option value="${i}"${+p.gov === i ? ' selected' : ''}>${g}</option>`).join('')}</select>
+    <label for="f-addr">${t('addr')}</label><input class="in" id="f-addr" name="addr" required value="${esc(p.addr || '')}">
+    <label for="f-note">${t('note')}</label><textarea class="in" id="f-note" name="note" rows="2"></textarea><br><br>
     <button class="btn wide" type="submit">${t('place')}</button></form>`;
 }
 
-function groupsPage() {
+function bookings() {
   catTabs('');
-  if (!S.groups.length) return `<div class="box empty"><div>👥</div><p>${t('groupsEmpty')}</p><br><a class="btn" href="#/">${t('shop')}</a></div>`;
-  return `<section class="box"><div class="h"><h2>${t('groupsT')}</h2></div><div class="list">${[...S.groups].reverse().map(g => {
-    const it = item(g.kind, g.pid); if (!it) return '';
-    const n = groupCount(g), tg = target(it), done = n >= tg, over = Date.now() > g.end;
-    return `<div><a href="${link(g.kind, it)}">${pic(it)}</a><div class="grow"><h3>${esc(nm(it))}</h3>
-      <div class="sub"><span class="chip${done ? ' g' : ''}">${done ? t('complete') : over ? t('expired') : t('running')}</span><span>${t('groupProg', n, tg)}</span>${!done && !over ? clock(g.end) : ''}</div>
-      <div class="bar"><b style="width:${n / tg * 100}%"></b></div><span class="price">${money(priceAt(it, n))}</span></div>
-      ${!done && !over ? `<button class="btn sm" data-invite="${esc(g.gid)}">${t('invite')}</button>` : ''}</div>`;
+  const list = S.orders.flatMap(ord => ord.items.filter(i => i.type === 'w').map(i => ({ ...i, at: ord.at }))).reverse();
+  if (!list.length) return `<div class="box empty"><div>📋</div><p>${t('resEmpty')}</p><br><a class="btn" href="#/">${t('shop')}</a></div>`;
+  return `<section class="box"><div class="h"><h2>${t('resT')}</h2></div><p class="how" style="margin-top:-6px">${t('resP')}</p><div class="list">${list.map(b => {
+    const it = item(b.kind, b.id), o = offerByKey(b.ok); if (!it) return '';
+    if (!o) return `<div>${pic(it)}<div class="grow"><h3>${esc(nm(it))}</h3><div class="sub"><span class="chip">${t('stFailed')}</span></div></div></div>`;
+    const r = reached(o), n = nextTier(o), over = Date.now() > o.end;
+    const st = !n ? `<span class="chip g">${t('stDone')}</span>` : r ? `<span class="chip g">${t('stActive')}</span>` : over ? `<span class="chip">${t('stFailed')}</span>` : `<span class="chip o">${t('stWait')}</span>`;
+    return `<div><a href="${link(b.kind, it, o.key)}">${pic(it)}</a><div class="grow"><h3>${esc(nm(it))}</h3>
+      <div class="sub">${st}<span>${esc(nm(o.dealer))}</span></div>
+      ${meter(o)}<div class="sub"><span>${t('yourQty', b.qty, unit(it))}</span><span>· ${t('booked', o.units, o.top, unit(it))}</span><span>· ${clock(o.end)}</span></div>
+      <span class="price">${money((r || o.tiers[0])[1])}</span></div></div>`;
   }).join('')}</div></section>`;
 }
 
@@ -340,11 +375,11 @@ function me() {
   const orders = [...S.orders].reverse();
   return `<section class="box"><div class="h"><h2>${t('meT')}${S.profile.name ? ' — ' + esc(S.profile.name) : ''}</h2>
       <button class="btn ghost sm" data-lang>${t('lang')}: ${S.lang === 'ar' ? 'English' : 'العربية'}</button></div>
-    <div class="quick"><a href="#/groups"><span>👥</span>${t('navGroups')}</a><a href="#/cart"><span>🛒</span>${t('navCart')}</a>
+    <div class="quick"><a href="#/res"><span>📋</span>${t('navRes')}</a><a href="#/cart"><span>🛒</span>${t('navCart')}</a>
       <a href="#/about"><span>ℹ️</span>${t('about')}</a><a href="#/merchant"><span>🏪</span>${t('merchant')}</a></div></section>
-  <section class="box"><div class="h"><h2>📦 ${t('orders')}</h2></div>${orders.length ? `<div class="list">${orders.map(o => `<div><div class="grow">
+  <section class="box"><div class="h"><h2>🚚 ${t('orders')}</h2></div>${orders.length ? `<div class="list">${orders.map(o => `<div><div class="grow">
       <h3>${t('order')} #${o.no} · ${new Date(o.at).toLocaleDateString(S.lang === 'ar' ? 'ar-IQ' : 'en-GB')}</h3>
-      <div class="sub"><span class="chip o">${t('status')}</span><span>${o.items.length} × </span></div></div><span class="price">${money(o.total)}</span></div>`).join('')}</div>`
+      <div class="sub"><span class="chip o">${t('status')}</span><span>${o.items.map(i => esc(nm(item(i.kind, i.id) || { ar: '?' })) + ' × ' + i.qty).join('، ')}</span></div></div><span class="price">${money(o.total)}</span></div>`).join('')}</div>`
     : `<p class="empty" style="padding:16px">${t('noOrders')}</p>`}</section>`;
 }
 
@@ -358,11 +393,12 @@ function about() {
 function merchant() {
   catTabs('');
   return `<form class="box" id="mForm"><div class="h"><h2>🏪 ${t('merchant')}</h2></div>
-    <p class="how">${S.lang === 'ar' ? 'اعرض منتجاتك لآلاف العائلات، وتنافس على الطلبات الجماعية بدون مصاريف إعلانات.' : 'Reach thousands of families and compete for pooled orders without ad spend.'}</p>
-    <label>${t('mName')}</label><input class="in" name="shop" required>
-    <label>${t('phone')}</label><input class="in num" name="phone" type="tel" required style="text-align:start">
-    <label>${t('mCity')}</label><select class="in" name="gov">${GOVS[S.lang].map((g, i) => `<option value="${i}">${g}</option>`).join('')}</select>
-    <label>${t('mWhat')}</label><textarea class="in" name="what" rows="3"></textarea><br><br>
+    <p class="how">${t('mIntro')}</p>
+    <label for="m-shop">${t('mName')}</label><input class="in" id="m-shop" name="shop" required>
+    <label for="m-phone">${t('phone')}</label><input class="in num" id="m-phone" name="phone" type="tel" required style="text-align:start">
+    <label for="m-gov">${t('mCity')}</label><select class="in" id="m-gov" name="gov">${GOVS[S.lang].map((g, i) => `<option value="${i}">${g}</option>`).join('')}</select>
+    <label for="m-what">${t('mWhat')}</label><textarea class="in" id="m-what" name="what" rows="2"></textarea>
+    <label for="m-offer">${t('mOffer')}</label><textarea class="in" id="m-offer" name="offer" rows="2" placeholder="${t('mOfferPh')}"></textarea><br><br>
     <button class="btn wide">${t('mSend')}</button></form>`;
 }
 
@@ -372,81 +408,59 @@ const notFound = () => `<div class="box empty"><div>🤷</div><a class="btn" hre
 let cur = {};
 function route() {
   const h = decodeURIComponent(location.hash.slice(1) || '/');
-  const [, a = '', b = '', c, d, e] = h.split('/');
+  const [, a = '', b = '', c = ''] = h.split('/');
   document.body.classList.remove('has-buybar'); $('#toast').hidden = true;
   closeSheet();
   cur = { a, b };
   let html, tab = a || 'home';
   switch (a) {
     case '': html = home(); break;
-    case 'c': html = b && b !== 'all' ? listing(b) : listing('all'); tab = 'home'; break;
+    case 'c': html = listing(b && b !== 'all' ? b : 'all'); tab = 'home'; break;
     case 's': html = search(b); tab = 'home'; break;
-    case 'p': html = product('p', b); tab = 'home'; break;
-    case 'b': html = product('b', b); tab = 'home'; break;
-    case 'j': { // shared group link: /j/kind/id/gid/count/end
-      const it = item(b, c);
-      if (!it) { html = notFound(); break; }
-      cur = { a: b, b: c };
-      const sg = { gid: d, have: Math.min(target(it) - 1, Math.max(1, +e || 1)), names: [NAMES[S.lang][0]], city: '', end: +h.split('/')[6] || Date.now() + 6 * HOUR, shared: true };
-      html = `<section class="box" style="background:var(--red-l)"><b>🎁 ${t('shared')}</b><p class="how">${t('sharedP')}</p></section>` + product(b, c, sg);
-      cur.shared = sg; tab = 'home'; break;
-    }
+    case 'p': case 'b': html = product(a, b, c); tab = 'home'; break;
     case 'cats': html = cats(b || 'grocery'); break;
-    case 'groups': html = groupsPage(); break;
+    case 'res': case 'groups': html = bookings(); tab = 'res'; break;
     case 'cart': html = cart(); break;
     case 'checkout': html = checkout(); tab = 'cart'; break;
     case 'me': html = me(); break;
     case 'about': html = about(); tab = 'me'; break;
     case 'merchant': html = merchant(); tab = 'me'; break;
-    default: html = notFound();
+    default: html = home(); tab = 'home';
   }
   app.innerHTML = html;
   document.querySelectorAll('#bottomNav a').forEach(x => x.classList.toggle('on', x.dataset.r === tab));
   if (a !== 's') $('#q').value = '';
-  scrollTo(0, 0); tick();
+  const f = c && document.getElementById('o-' + c);
+  f ? f.scrollIntoView({ block: 'center' }) : scrollTo(0, 0);
+  tick();
 }
 
 /* ---------------- actions ---------------- */
-function curItem() { const kind = cur.a === 'b' ? 'b' : 'p'; return [kind, item(kind, cur.b)]; }
-function startGroup(join) {
-  const [kind, it] = curItem(); if (!it) return;
-  let g;
-  if (join) {
-    g = S.groups.find(x => x.gid === join.gid);
-    if (!g) { g = { gid: join.gid, kind, pid: it.id, base: join.have + 1, created: Date.now(), end: join.end }; S.groups.push(g); }
-  } else {
-    g = { gid: `${kind}${it.id}-${Date.now().toString(36)}`, kind, pid: it.id, base: 1, created: Date.now(), end: Date.now() + 24 * HOUR };
-    S.groups.push(g);
-  }
-  addToCart(kind, it.id, 'group', g.gid);
-  groupSheet(kind, it, g, !join);
-}
-
 document.addEventListener('click', e => {
   const sc = e.target.closest('[data-scroll]');
   if (sc) { e.preventDefault(); const go = () => document.getElementById(sc.dataset.scroll)?.scrollIntoView({ behavior: 'smooth' }); cur.a === '' ? go() : (location.hash = '#/', setTimeout(go, 50)); return; }
-  const el = e.target.closest('[data-alone],[data-start],[data-join],[data-close],[data-copy],[data-q],[data-lang],[data-invite]');
+  const el = e.target.closest('[data-now],[data-book],[data-sq],[data-addres],[data-close],[data-copy],[data-q],[data-lang]');
   if (!el) return;
   const ds = el.dataset;
-  if ('alone' in ds) { const [kind, it] = curItem(); addToCart(kind, it.id, 'alone'); toast(t('addedAlone')); }
-  else if ('start' in ds) startGroup();
-  else if ('join' in ds) {
-    const [kind, it] = curItem();
-    const g = (cur.shared && cur.shared.gid === ds.join) ? cur.shared : openGroups(kind, it).find(x => x.gid === ds.join);
-    if (g) startGroup(g);
+  if ('now' in ds) { addToCart({ type: 'now', kind: cur.a, id: item(cur.a, cur.b).id, qty: 1 }); toast(t('addedNow')); }
+  else if ('book' in ds) { sheetOffer = ds.book; sheetQty = 1; bookSheet(); }
+  else if ('sq' in ds) { sheetQty = Math.max(1, sheetQty + +ds.sq); bookSheet(); }
+  else if ('addres' in ds) {
+    const o = offerByKey(sheetOffer); if (!o) return;
+    addToCart({ type: 'w', kind: o.kind, id: o.it.id, ok: o.key, qty: sheetQty });
+    closeSheet(); toast(t('addedRes'));
   }
   else if ('close' in ds) closeSheet();
-  else if ('copy' in ds) { (navigator.clipboard ? navigator.clipboard.writeText(ds.copy) : Promise.reject()).then(() => toast(t('copied')), () => prompt('', ds.copy)); }
+  else if ('copy' in ds) { (navigator.clipboard ? navigator.clipboard.writeText(ds.copy) : Promise.reject()).then(() => toast(t('copied')), () => toast(ds.copy)); }
   else if ('q' in ds) {
     const c = S.cart[+ds.q]; c.qty += +ds.d;
     if (c.qty <= 0) S.cart.splice(+ds.q, 1);
     save(); badge(); route();
   }
   else if ('lang' in ds) setLang(S.lang === 'ar' ? 'en' : 'ar');
-  else if ('invite' in ds) {
-    const g = S.groups.find(x => x.gid === ds.invite), it = g && item(g.kind, g.pid);
-    if (it) { cur = { a: g.kind, b: String(it.id) }; groupSheet(g.kind, it, g, true); }
-  }
+});
+document.addEventListener('change', e => {
+  if (e.target.id === 'sq') { sheetQty = Math.max(1, Math.min(99999, parseInt(e.target.value.replace(/\D/g, ''), 10) || 1)); bookSheet(); }
 });
 
 document.addEventListener('submit', e => {
@@ -457,13 +471,14 @@ document.addEventListener('submit', e => {
     if (!/^07\d{9}$/.test(phone)) return toast(t('phoneBad'));
     if (!v.name.trim() || !v.addr.trim()) return toast(t('fill'));
     S.profile = { name: v.name.trim(), phone, gov: v.gov, addr: v.addr.trim() };
-    const items = S.cart.map(c => ({ ...c, price: linePrice(c) }));
+    const items = S.cart.map(c => ({ ...c, price: linePrice(c).p }));
     const total = items.reduce((a, c) => a + c.price * c.qty, 0);
-    // TODO backend: POST the order here (Firestore / API). Kept locally for now.
+    // TODO backend: POST the order here. Kept locally for the demo.
     S.orders.push({ no: 1000 + S.orders.length + 1, at: Date.now(), items, total, note: v.note || '' });
+    const hasW = items.some(i => i.type === 'w');
     S.cart = []; save(); badge();
-    location.hash = '#/me';
-    sheet(`<div class="big-emoji">✅</div><h3 class="center">${t('orderOk')}</h3><p class="how center">${t('orderOkP')}</p><br><button class="btn wide" data-close>${t('close')}</button>`);
+    location.hash = hasW ? '#/res' : '#/me';
+    setTimeout(() => sheet(`<div class="big-emoji">✅</div><h3 class="center">${t('orderOk')}</h3><p class="how center">${t('orderOkP')}</p><br><button class="btn wide" data-close>${t('close')}</button>`), 120);
   } else if (f.id === 'mForm') {
     // TODO backend: send merchant sign-up request.
     f.reset(); toast(t('mOk'));
@@ -479,7 +494,7 @@ $('#searchForm').addEventListener('submit', e => {
 function setLang(l) {
   S.lang = l; save();
   document.documentElement.lang = l; document.documentElement.dir = l === 'ar' ? 'rtl' : 'ltr';
-  document.title = l === 'ar' ? 'لمّة — الشراء الجماعي في العراق' : 'Lamma — group buying in Iraq';
+  document.title = l === 'ar' ? 'لمّة — أسعار الجملة للجميع' : 'Lamma — wholesale prices for everyone';
   document.querySelectorAll('[data-t]').forEach(el => el.textContent = t(el.dataset.t));
   document.querySelectorAll('[data-ph]').forEach(el => el.placeholder = t(el.dataset.ph));
   $('#langBtn').textContent = l === 'ar' ? 'EN' : 'ع';
